@@ -1,24 +1,31 @@
 import { encodeFrontiers, type LoroDoc } from "loro-crdt";
 import { keymap, type EditorView } from "@codemirror/view";
-export function rewriteKeys(run: (view: EditorView) => void) {
-  return keymap.of([
-    {
-      key: "Mod-Shift-r",
-      run: (view) => {
-        if (view.state.selection.main.empty) return false;
-        run(view);
-        return true;
-      },
-    },
-  ]);
+import type { Alt } from "./alternatives";
+
+export const isRewriteKey = (event: KeyboardEvent) =>
+  (event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "r";
+
+export function rewriteKeys(run: (view: EditorView) => boolean) {
+  return keymap.of([{ key: "Mod-Shift-r", run }]);
 }
 
-export function rewriteSelection(view: EditorView, doc: LoroDoc) {
-  const { from, to } = view.state.selection.main;
+/**
+ * What the writing model is asked about: the alternative under the cursor (or exactly selected)
+ * gets more versions, any other selection becomes a new alternative.
+ */
+export function rewriteTarget(view: EditorView, doc: LoroDoc, alts: readonly Alt[]) {
+  const { from, to, empty } = view.state.selection.main;
+  const alt = alts.find((a) =>
+    empty ? from >= a.from && from <= a.to : from === a.from && to === a.to,
+  );
+  if (alt) return { alt: alt.id };
+  if (empty) return undefined;
   return {
-    base: btoa(String.fromCharCode(...encodeFrontiers(doc.frontiers()))),
-    view: "full" as const,
-    from,
-    to,
+    at: {
+      base: btoa(String.fromCharCode(...encodeFrontiers(doc.frontiers()))),
+      view: "full" as const,
+      from,
+      to,
+    },
   };
 }

@@ -637,15 +637,17 @@ dialog.new-post h2 {
 .alt-slider .version-row[aria-selected="true"] {
   pointer-events: none;
 }
-.alt-slider .version-row:focus-visible {
+.alt-slider .version-row:focus-visible,
+.alt-slider .version-slot:focus-visible {
   outline-offset: -3px;
 }
 .alt-slider .version-slot {
   display: block;
+  box-sizing: border-box;
   width: 100%;
   border: 0;
   border-top: 1px dashed var(--control);
-  border-radius: 0;
+  border-radius: 0 0 8px 8px;
   padding: 0 9px;
   font: inherit;
   background: transparent;

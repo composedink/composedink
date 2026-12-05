@@ -75,6 +75,16 @@ await withStudio(
     await editor.press("Tab");
     const slot = slider.getByRole("textbox", { name: "Write another version" });
     await expect(slot).toBeFocused();
+    const glass = (await slider.boundingBox())!;
+    const ring = await slot.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const reach = Math.max(0, parseFloat(getComputedStyle(element).outlineOffset) + 2);
+      return { left: box.left - reach, right: box.right + reach, bottom: box.bottom + reach };
+    });
+    expect(ring.left).toBeGreaterThanOrEqual(glass.x);
+    expect(ring.right).toBeLessThanOrEqual(glass.x + glass.width);
+    expect(ring.bottom).toBeLessThanOrEqual(glass.y + glass.height);
+    evidence.slotFocusStaysInsideGlass = true;
     await slot.fill("A fourth version of our homepage.");
     await slot.press("Enter");
     await expect.poll(() => !!acceptAppend).toBe(true);

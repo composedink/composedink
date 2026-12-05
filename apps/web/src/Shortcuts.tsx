@@ -4,7 +4,10 @@ const KEYS: [keys: string[], action: string][] = [
   [["⌥", "↑"], "Previous version of the alternative under the caret"],
   [["⌥", "↓"], "Next version of the alternative under the caret"],
   [["⌘", "⏎"], "Keep this version"],
-  [["⌘", "⇧", "R"], "Ask the writing model for rewrites of the selection"],
+  [
+    ["⌘", "⇧", "R"],
+    "Ask the writing model to rewrite the selection, or for more versions of an alternative",
+  ],
   [["⌘", "⇧", "."], "Zen: hide feedback and panels while you draft"],
   [["⌘", "Z"], "Undo typing (⇧ to redo)"],
 ];

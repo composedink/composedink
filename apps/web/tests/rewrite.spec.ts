@@ -36,17 +36,14 @@ let gate = new Promise<void>((r) => {
 let fail = false;
 let calls = 0;
 let completed = () => {};
+let versions = () => ["Version A", "Version B", "Version C"];
 const provider = httpServer(async (req, res) => {
   for await (const chunk of req) void chunk;
   calls++;
   await gate;
   if (fail) res.statusCode = 500;
   res.setHeader("Content-Type", "application/json");
-  res.end(
-    JSON.stringify({
-      choices: [{ message: { content: JSON.stringify(["Version A", "Version B", "Version C"]) } }],
-    }),
-  );
+  res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(versions()) } }] }));
   completed();
 });
 await new Promise<void>((r) => provider.listen(0, "127.0.0.1", r));
@@ -154,6 +151,35 @@ try {
   expect(JSON.parse(cli("cat", "editor", "--json")).alts[0]).toMatchObject({ active: 0, count: 4 });
   await editor.press("Alt+ArrowDown");
   await expect(editor).toContainText("Version A");
+  const stack = () => JSON.parse(cli("cat", "editor", "--json")).alts[0];
+  const slider = page.locator(".alt-slider");
+  await expect(slider).toBeVisible();
+  versions = () => [1, 2, 3].map((n) => `More ${calls}.${n}`);
+  gate = new Promise<void>((r) => {
+    release = r;
+  });
+  const asked = calls;
+  await editor.press("ControlOrMeta+Shift+r");
+  await expect(page.locator(".working")).toContainText("Writing more versions…");
+  await expect.poll(() => calls).toBe(asked + 1);
+  release();
+  await expect.poll(() => stack().count).toBe(7);
+  expect(stack()).toMatchObject({ active: 1 });
+  await expect(slider.getByRole("option")).toHaveCount(7);
+  await expect(editor).toContainText("Version A");
+  await editor.press("Tab");
+  const slot = slider.getByRole("textbox", { name: "Write another version" });
+  await expect(slot).toBeFocused();
+  await slot.fill("Half a thought");
+  await slot.press("ControlOrMeta+Shift+r");
+  await expect.poll(() => stack().count).toBe(10);
+  await expect(slot).toBeFocused();
+  await expect(slot).toHaveValue("Half a thought");
+  await page.getByRole("button", { name: "Suggest versions", exact: true }).click();
+  await expect.poll(() => stack().count).toBe(13);
+  expect(new Set(stack().versions.map((v: { text: string }) => v.text)).size).toBe(13);
+  expect(JSON.parse(cli("stash", "list", "editor"))).toHaveLength(3);
+  await slot.press("Escape");
   await page.screenshot({ path: join(root, "test-results/plan-07-alternatives.png") });
   await writeFile(
     join(root, "test-results/plan-07-alternatives.json"),
@@ -165,6 +191,7 @@ try {
       failureAndRetry: true,
       reload: true,
       resolveStash: true,
+      moreVersionsFromCaretSlotAndLine: true,
     }),
   );
   console.log("Rewrites UI: keyboard, original active, flip, keep, cancel and later typing PASS");

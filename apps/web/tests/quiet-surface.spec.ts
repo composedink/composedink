@@ -92,9 +92,18 @@ await withStudio("quiet-surface", async ({ origin, page: open, cli, json, eviden
   await page.locator(".zen-toggle").click();
   await editor.focus();
   await page.keyboard.type(" Quiet.");
-  await page.mouse.move(200, 100);
   await expect(line).toHaveCSS("opacity", "0");
-  await editor.press("ControlOrMeta+Shift+Period");
+  await page.mouse.move(200, 100);
+  await expect(line).toHaveCSS("opacity", "1");
+  await page.keyboard.type(" Still.");
+  await expect(line).toHaveCSS("opacity", "0");
+  await page.mouse.move(220, 120);
+  await line.getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.locator(".zen-toggle")).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".zen-toggle").click();
+  await expect(page.locator(".zen-toggle")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("region", { name: "More", exact: true })).toBeHidden();
+  evidence.zenPointerWakesAndLeaves = true;
   await selectText(page, "That is really very short.");
   await page
     .getByRole("toolbar", { name: "Selection actions" })

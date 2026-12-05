@@ -2,6 +2,7 @@ import { Prec, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType } from "@codemirror/view";
 import { splitSentences } from "@composedink/lint/prose";
 import type { Alt } from "./alternatives";
+import { isRewriteKey } from "./rewrite";
 
 export type AltAction = "next" | "prev" | "keep" | "ghost" | number;
 export const setAlternatives = StateEffect.define<readonly Alt[]>();
@@ -31,6 +32,7 @@ export const sliderScope = (text: string) => (/\s/.test(text.trim()) ? "Sentence
 export function alternativeWidget(
   run: (id: string, action: AltAction) => Promise<unknown>,
   add: (id: string, text: string) => Promise<unknown>,
+  suggest: (id: string) => void,
   onCurrent: (alt: Alt | null, writing: boolean) => void,
   fail: (error: unknown) => void,
 ) {
@@ -143,6 +145,12 @@ export function alternativeWidget(
           busy = false;
         });
     };
+    dom.addEventListener("keydown", (event) => {
+      const id = slot ?? shown?.id;
+      if (!isRewriteKey(event) || !id) return;
+      event.preventDefault();
+      suggest(id);
+    });
     input.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !event.isComposing) {
         event.preventDefault();

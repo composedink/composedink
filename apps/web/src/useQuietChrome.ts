@@ -40,14 +40,12 @@ export function useQuietChrome(zen: boolean, close: () => void) {
   }, []);
   useEffect(() => {
     const wake = () => {
-      if (!zen) {
-        setAwake(true);
-        setTyping(false);
-      }
+      setAwake(true);
+      setTyping(false);
     };
     window.addEventListener("pointermove", wake);
     return () => window.removeEventListener("pointermove", wake);
-  }, [zen]);
+  }, []);
   return {
     main,
     typing,

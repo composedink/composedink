@@ -2,7 +2,7 @@ import { useQuietChrome } from "./useQuietChrome";
 import { ReviewLine } from "./ReviewLine";
 import { setReviewNote, reviewCard } from "./editor/review";
 import { selectionBar } from "./editor/selection-bar";
-import { rewriteKeys, rewriteSelection } from "./editor/rewrite";
+import { rewriteKeys, rewriteTarget } from "./editor/rewrite";
 import { lintFeedback, lintBase, type Measured } from "./editor/lint";
 import type { Diagnostic, LintSettings, LintSnapshot } from "@composedink/lint";
 import { SentenceSparkline } from "./SentenceSparkline";
@@ -72,7 +72,8 @@ type Inspection = {
   diagnostic: string;
 };
 export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
-  const [rewriting, setRewriting] = useState(false);
+  const [rewriting, setRewriting] = useState<"selection" | "versions" | null>(null);
+  const suggestVersions = useRef<(alt: string) => void>(() => {});
   const rewriteAbort = useRef<AbortController | null>(null);
   const parent = useRef<HTMLDivElement>(null);
   const editorView = useRef<EditorView | null>(null);
@@ -210,17 +211,17 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
       setThreads(liveThreads.current);
       setRequests(readRequests(doc));
     };
-    const rewrite = (v: EditorView) => {
-      if (rewriteAbort.current) return;
+    const rewrite = (target: ReturnType<typeof rewriteTarget>) => {
+      if (!target) return false;
+      if (rewriteAbort.current) return true;
       const controller = new AbortController();
       rewriteAbort.current = controller;
-      setRewriting(true);
+      setRewriting("alt" in target ? "versions" : "selection");
       clear("rewrite")();
-      const at = rewriteSelection(v, doc);
       void connection
         .operation(
           "alt.rewrite",
-          { doc: id, at, count: 3, request: crypto.randomUUID() },
+          { doc: id, ...target, count: 3, request: crypto.randomUUID() },
           controller.signal,
         )
         .then(clear("rewrite"), (e) => {
@@ -228,9 +229,12 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
         })
         .finally(() => {
           rewriteAbort.current = null;
-          setRewriting(false);
+          setRewriting(null);
         });
+      return true;
     };
+    const rewriteAt = (v: EditorView) => rewrite(rewriteTarget(v, doc, liveAlts.current));
+    suggestVersions.current = (alt) => void rewrite({ alt });
     const toggleDim = (v: EditorView) => {
       void captureSelection(v, connection)
         .then((at) =>
@@ -264,11 +268,11 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
             reviewCard(setReviewHost),
             frontmatterFold,
             zenKeys(toggleZen),
-            rewriteKeys(rewrite),
+            rewriteKeys(rewriteAt),
             dimControls(doc, toggleDim),
             selectionBar(
               (action, v) => {
-                if (action === "suggest") rewrite(v);
+                if (action === "suggest") rewriteAt(v);
                 if (action === "dim") toggleDim(v);
                 if (action === "comment") {
                   setSurface("comments");
@@ -295,6 +299,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
                 connection
                   .operation("alt.add", { doc: id, alt, text, by: { kind: "human" } })
                   .then(clear("alternative")),
+              (alt) => suggestVersions.current(alt),
               (alt, writing) => {
                 setCurrentAlt(alt);
                 setWritingVersion(writing);
@@ -674,7 +679,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
           )}
           {rewriting && (
             <p className="working" hidden={chrome.typing && !chrome.awake}>
-              Rewriting selection…{" "}
+              {rewriting === "versions" ? "Writing more versions…" : "Rewriting selection…"}{" "}
               <button onClick={() => rewriteAbort.current?.abort()}>Cancel rewrite</button>
             </p>
           )}
@@ -1022,9 +1027,18 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
                 <kbd>⌘⏎</kbd> keep
               </button>
               {writingVersion ? (
-                <span>
-                  <kbd>↵</kbd> add
-                </span>
+                <>
+                  <span>
+                    <kbd>↵</kbd> add
+                  </span>
+                  <button
+                    aria-label="Suggest versions"
+                    disabled={!!rewriting}
+                    onClick={() => suggestVersions.current(contextualAlt.id)}
+                  >
+                    <kbd>⌘⇧R</kbd> suggest
+                  </button>
+                </>
               ) : (
                 <button
                   onClick={() => editorView.current && writeAnotherVersion(editorView.current)}

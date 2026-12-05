@@ -169,7 +169,6 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
   useEffect(() => {
     feedback.current?.setZen(zen);
   }, [zen]);
-  // Threads keep syncing while the sheet is closed or zen hides their marks.
   useEffect(() => {
     surfaceNow.current = surface;
     filterNow.current = filter;

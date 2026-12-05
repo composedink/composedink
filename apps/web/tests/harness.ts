@@ -86,7 +86,6 @@ export async function withStudio(name: string, run: (s: Studio) => Promise<void>
   }
 }
 
-/** More is keyboard reachable even while a selection or alternative owns the line. */
 export async function openMore(page: Page) {
   if (await page.getByRole("region", { name: "More", exact: true }).isVisible()) return;
   const editor = page.locator(".cm-content");

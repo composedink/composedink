@@ -238,10 +238,6 @@ function ThreadCard({
   );
 }
 
-/**
- * One conversation at a time in the sheet, including its reply form.
- * Detached conversations remain reachable through the same navigation.
- */
 export function ThreadColumn({
   id,
   view,

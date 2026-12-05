@@ -181,7 +181,6 @@ try {
   await editor.focus();
   await editor.press("ControlOrMeta+Shift+Enter");
   await expect(page.getByTestId("alt-count")).toHaveCount(0);
-  // Stash operations still synchronize and undo; this surface has no stash controls.
   await openMore(page);
   await expect(page.getByRole("region", { name: "Stash", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Stash selection", exact: true })).toHaveCount(0);

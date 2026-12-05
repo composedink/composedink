@@ -670,7 +670,6 @@ dialog.new-post h2 {
   font-weight: 600;
 }
 
-/* Grouped writing feedback under More. */
 .empty-note {
   margin: 0.25rem 0;
   font-size: 0.875rem;
@@ -1200,7 +1199,6 @@ kbd {
   flex: 1;
 }
 
-/* Plan 19: the page and its single waking line. */
 .editor.quiet {
   padding: 104px 24px 0;
 }

@@ -121,13 +121,10 @@ try {
   const sentence = "Desktop packaged persistence " + Date.now() + ".";
   await editor.fill("# Packaged desktop\n\n" + sentence + "\n\nA spare sentence.");
   await expect(page.getByRole("status")).toHaveText("Saved");
-  // Session controls live under More; this home never signed in.
   await page.keyboard.press("F6");
   await page.getByRole("button", { name: "More", exact: true }).click();
   await expect(page.getByTestId("session")).toHaveText("Not signed in · Sign in");
   proof.signedOutStatus = true;
-  // Sharing needs a session: the packaged signed-out page disables Share and says why (plan 18:
-  // the button's tooltip, and More's Sign in disclosure with the command).
   const share = page.getByRole("button", { name: "Share", exact: true });
   await expect(share).toBeDisabled();
   await expect(share).toHaveAttribute("title", /^Sign in to share/);

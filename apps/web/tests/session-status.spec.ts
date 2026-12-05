@@ -50,7 +50,6 @@ try {
     "composed devices pair",
   );
   await page.keyboard.press("Escape");
-  // The session remains available under More while zen keeps the page quiet.
   await openMore(page);
   await page.getByRole("button", { name: "Zen" }).click();
   await expect(page.locator(".zen-toggle")).toHaveAttribute("aria-pressed", "true");

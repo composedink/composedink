@@ -150,7 +150,6 @@ try {
     .getByRole("region", { name: "Alternatives" })
     .getByRole("button", { name: "Next" })
     .click();
-  // Multi-sentence ranges retain brackets and flip keys; their slider is intentionally undesigned.
   await expect(page.locator(".alt-slider")).toBeHidden();
   expect(JSON.parse(cli("cat", "editor", "--json")).alts[0]).toMatchObject({ active: 0, count: 4 });
   await editor.press("Alt+ArrowDown");

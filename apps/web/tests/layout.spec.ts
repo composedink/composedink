@@ -80,7 +80,6 @@ await withStudio("layout", async ({ origin, page: open, cli, json, shot, evidenc
   await expect(group).toHaveCount(0);
   evidence.groupedFeedback = { filler, groups: await feedback.locator(".rule-group").count() };
 
-  // Stash persists in the API and never appears in the web surface.
   const { base, text } = json("cat", "essay", "--json") as { base: string; text: string };
   const cut = "It is not clever. ";
   const { item } = json(

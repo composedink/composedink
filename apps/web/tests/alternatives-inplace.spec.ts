@@ -63,7 +63,6 @@ await withStudio(
     await shot(page, "slider-flip");
     evidence.flipMovesPanelAndText = true;
 
-    // Tab authors into the existing stack; Return adds without changing the sentence.
     await editor.press("Tab");
     const slot = slider.getByRole("textbox", { name: "Write another version" });
     await expect(slot).toBeFocused();
@@ -83,7 +82,6 @@ await withStudio(
     await expect.poll(() => json("stash", "list", "flip").length).toBe(3);
     evidence.keepStashesOthers = true;
 
-    // A wrapped sentence leaves a clear gap spanning its first through last visual lines.
     const long =
       "A sentence that deliberately stretches across the text column with enough words to wrap several times at narrow widths while the current document text stays sharp and all the other versions occupy only a single row.";
     await editor.press("ControlOrMeta+End");
@@ -120,7 +118,6 @@ await withStudio(
     await shot(page, "slider-wrapped");
     evidence.wrappedGapAndResize = true;
 
-    // A second replica inserts into the same paragraph before the alternative.
     const remote = await open(480);
     await remote.goto(`${origin}/?doc=flip`);
     const remoteEditor = remote.locator(".cm-content");
@@ -206,7 +203,6 @@ await withStudio(
     await expect.poll(() => json("cat", "flip", "--json").dim.length).toBeGreaterThan(0);
     evidence.ghostShortcut = true;
 
-    // Cancelling a draft clears it. A remote Keep during a later draft releases the slider.
     await expect(page.locator(".cm-alt-bracket.start")).toHaveCount(1);
     await selectAlt();
     // A caret key exits CodeMirror’s temporary Escape-then-Tab focus mode.

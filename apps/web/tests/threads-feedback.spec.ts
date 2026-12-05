@@ -143,7 +143,6 @@ async function select(page: Page, needle: string) {
     )
     .toBe(needle.length);
 }
-/** A fixed sheet stays on the line while the document scrolls and wraps. */
 async function offset(page: Page, _thread: string) {
   return page
     .locator(".comments-sheet")

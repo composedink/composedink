@@ -27,7 +27,9 @@ await withStudio("errors", async ({ home, origin, page: open, cli, shot, evidenc
   await openMore(page);
   await page.getByRole("button", { name: "Shortcuts" }).click();
   const keys = page.getByRole("dialog", { name: "Keyboard shortcuts" });
-  await expect(keys).toContainText("Ask the writing model for rewrites of the selection");
+  await expect(keys).toContainText(
+    "Ask the writing model to rewrite the selection, or for more versions of an alternative",
+  );
   await expect(keys).toContainText("Undo operation");
   await shot(page, "shortcuts");
   await page.keyboard.press("Escape");

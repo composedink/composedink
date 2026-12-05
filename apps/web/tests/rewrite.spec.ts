@@ -97,7 +97,7 @@ try {
     .getByRole("region", { name: "Alternatives" })
     .getByRole("button", { name: "Next" })
     .click();
-  await expect(page.locator(".alt-widget .alt-count")).toHaveText("1 / 4");
+  await expect(page.locator(".alt-slider .slider-position")).toHaveText("1 / 4");
   expect(JSON.parse(cli("cat", "editor", "--json")).text).toBe(
     "Original sentence.\n\nOther paragraph. Human edit.",
   );
@@ -144,7 +144,11 @@ try {
     .getByRole("region", { name: "Alternatives" })
     .getByRole("button", { name: "Next" })
     .click();
-  await expect(page.locator(".alt-widget .alt-count")).toHaveText("1 / 4");
+  // Multi-sentence ranges retain brackets and flip keys; their slider is intentionally undesigned.
+  await expect(page.locator(".alt-slider")).toBeHidden();
+  expect(JSON.parse(cli("cat", "editor", "--json")).alts[0]).toMatchObject({ active: 0, count: 4 });
+  await editor.press("Alt+ArrowDown");
+  await expect(editor).toContainText("Version A");
   await page.screenshot({ path: join(root, "test-results/plan-07-alternatives.png") });
   await writeFile(
     join(root, "test-results/plan-07-alternatives.json"),

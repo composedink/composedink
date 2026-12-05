@@ -56,3 +56,5 @@ export {
   type FrontmatterProblem,
   type TextChange,
 } from "./frontmatter.ts";
+
+export { altViews } from "./model/alternatives.ts";

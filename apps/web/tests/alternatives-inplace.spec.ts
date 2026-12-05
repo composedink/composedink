@@ -1,11 +1,12 @@
 import { expect } from "@playwright/test";
 import { withStudio } from "./harness.ts";
-// Plan 18 Task 6: alternatives flip in place from a widget above the range.
+
 await withStudio(
   "alternatives-inplace",
   async ({ origin, page: open, cli, json, shot, evidence }) => {
     cli("new", "post", "flip");
-    const page = await open();
+    const page = await open(1280);
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${origin}/?doc=flip`);
     const editor = page.locator(".cm-content");
     await expect(editor.locator(".cm-settings-fold")).toBeVisible();
@@ -27,73 +28,140 @@ await withStudio(
       "--version",
       "Our homepage behaves like a Nokia 3310.",
     );
-    await expect(page.getByTestId("alt-count")).toHaveText("1 alternative in this post");
     await expect(page.locator(".cm-alt-bracket")).toHaveCount(2);
-    const widget = page.locator(".alt-widget");
-    await expect(widget).toHaveCount(0);
-    // The aside's Next moves the caret into the range: the widget appears above it.
-    await page
-      .getByRole("region", { name: "Alternatives" })
-      .getByRole("button", { name: "Next" })
-      .click();
-    await expect(widget).toBeVisible();
-    await expect(widget.locator(".alt-count")).toHaveText("1 / 3");
-    const box = await widget.boundingBox();
-    const line = await editor.locator(".cm-line", { hasText: "Nokia 3310" }).boundingBox();
-    expect(box!.y + box!.height).toBeLessThanOrEqual(line!.y + 8);
-    await shot(page, "alternative-widget");
-    evidence.widgetOnCaret = true;
-
-    // ↓ flips in place.
-    await widget.getByRole("button", { name: "Next version" }).click();
-    await expect(widget.locator(".alt-count")).toHaveText("2 / 3");
+    const slider = page.locator(".alt-slider");
+    const selectAlt = async () => {
+      await page
+        .getByRole("region", { name: "Alternatives" })
+        .getByRole("button", { name: "Next", exact: true })
+        .click();
+      await expect(slider).toBeVisible();
+    };
+    await selectAlt();
+    await expect(slider.getByRole("option")).toHaveCount(3);
+    await expect(slider.getByRole("option", { selected: true })).toHaveAccessibleName(
+      "The homepage is a Nokia 3310.",
+    );
+    const before = await slider.boundingBox();
+    await editor.press("Alt+ArrowDown");
     await expect(editor).toContainText("Meet the homepage: a Nokia 3310.");
-    await expect.poll(() => json("cat", "flip", "--json").text).toContain("Meet the homepage");
-    evidence.flipInPlace = true;
+    await expect(slider.locator(".slider-position")).toHaveText("2 / 3");
+    expect((await slider.boundingBox())!.y).toBeLessThan(before!.y - 20);
+    await expect(page.locator(".cm-alt-bracket.changed")).toHaveCount(2);
+    await shot(page, "slider-flip");
+    evidence.flipMovesPanelAndText = true;
 
-    // Keyboard: Tab from the editor reaches the widget; ↑ goes back; Escape returns to the text.
+    // Tab authors into the existing stack; Return adds without changing the sentence.
+    await editor.press("Tab");
+    const slot = slider.getByRole("textbox", { name: "Write another version" });
+    await expect(slot).toBeFocused();
+    await slot.fill("A fourth version of our homepage.");
+    await slot.press("Enter");
+    await expect(slider.getByRole("option")).toHaveCount(4);
+    await expect(editor).toContainText("Meet the homepage: a Nokia 3310.");
+    await expect.poll(() => json("stash", "list", "flip").length).toBe(0);
+    evidence.tabReturnAppendsWithoutSwitching = true;
+    await slider
+      .getByRole("option", { name: "A fourth version of our homepage.", exact: true })
+      .click();
+    await expect(editor).toContainText("A fourth version of our homepage.");
     await editor.focus();
-    await page.keyboard.press("Tab");
-    await expect(widget.getByRole("button", { name: "Previous version" })).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(widget.locator(".alt-count")).toHaveText("1 / 3");
-    await expect(editor).toContainText("The homepage is a Nokia 3310.");
-    await page.keyboard.press("Escape");
-    await expect(editor).toBeFocused();
-    evidence.keyboardReachable = true;
+    await editor.press("ControlOrMeta+Enter");
+    await expect(slider).toBeHidden();
+    await expect.poll(() => json("stash", "list", "flip").length).toBe(3);
+    evidence.keepStashesOthers = true;
 
-    // Keep: the widget leaves and the other two versions are in the stash.
-    await widget.getByRole("button", { name: "Keep", exact: true }).click();
-    await expect(widget).toHaveCount(0);
-    await expect(page.getByTestId("alt-count")).toHaveCount(0);
-    await expect.poll(() => json("stash", "list", "flip").length).toBe(2);
-    expect(json("cat", "flip", "--json").alts).toEqual([]);
-    evidence.keepStashesTwo = true;
-
-    // Hover shows the widget too; the menu keeps and ghosts the rest.
-    const again = json("cat", "flip", "--json");
+    // A wrapped sentence leaves a clear gap spanning its first through last visual lines.
+    const long =
+      "A sentence that deliberately stretches across the text column with enough words to wrap several times at narrow widths while the current document text stays sharp and all the other versions occupy only a single row.";
+    await editor.press("ControlOrMeta+End");
+    await page.keyboard.insertText(
+      `\n\n${long}\n\n${"A later paragraph for scrolling.\n\n".repeat(30)}`,
+    );
+    await expect(page.getByRole("status")).toHaveText("Saved");
+    const next = json("cat", "flip", "--json");
     cli(
       "alt",
       "propose",
       "flip",
       "--base",
-      again.base,
+      next.base,
       "--quote",
-      "A closing line follows it.",
+      long,
       "--version",
-      "It ends here.",
+      "Short sentence.",
+      "--version",
+      long + " Extra words without a new sentence boundary",
     );
-    await expect(page.getByTestId("alt-count")).toHaveText("1 alternative in this post");
-    await editor.locator(".cm-line", { hasText: "Intro" }).click({ position: { x: 5, y: 5 } });
-    await expect(widget).toHaveCount(0);
-    await editor.getByText("A closing line follows it.").hover();
-    await expect(widget).toBeVisible();
-    await widget.getByRole("button", { name: "More choices" }).click();
-    await shot(page, "alternative-menu");
-    await page.getByRole("menuitem", { name: "Keep and ghost the rest" }).click();
-    await expect(widget).toHaveCount(0);
-    await expect.poll(() => json("cat", "flip", "--json").dim.length).toBe(1);
-    expect(json("cat", "flip", "--json").text).toContain("It ends here.");
-    evidence.hoverAndGhost = true;
+    await selectAlt();
+    const gap = slider.locator(".slider-current");
+    const wide = (await gap.boundingBox())!.height;
+    await page.setViewportSize({ width: 480, height: 800 });
+    await expect.poll(async () => (await gap.boundingBox())?.height ?? 0).toBeGreaterThan(wide);
+    const sharp = await page.evaluate(() => {
+      const gap = document.querySelector(".slider-current")!.getBoundingClientRect();
+      const upper = document.querySelector(".slider-before")!.getBoundingClientRect();
+      const lower = document.querySelector(".slider-after")!.getBoundingClientRect();
+      return { above: upper.bottom <= gap.top + 0.5, below: lower.top >= gap.bottom - 0.5 };
+    });
+    expect(sharp).toEqual({ above: true, below: true });
+    await shot(page, "slider-wrapped");
+    evidence.wrappedGapAndResize = true;
+
+    // A second replica inserts into the same paragraph before the alternative.
+    const remote = await open(480);
+    await remote.goto(`${origin}/?doc=flip`);
+    const remoteEditor = remote.locator(".cm-content");
+    await expect(remoteEditor).toContainText(long);
+    await remoteEditor.evaluate((editor) => {
+      editor.focus();
+      const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (!node.textContent?.startsWith("A sentence that")) continue;
+        const range = document.createRange();
+        range.setStart(node, 2);
+        range.collapse(true);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        return;
+      }
+      throw Error("No live sentence text");
+    });
+    const position = json("cat", "flip", "--json").text.indexOf(long) + 2;
+    await expect(remote.locator(".source-editor")).toHaveAttribute(
+      "data-selection",
+      `${position}-${position}`,
+    );
+    await remote.keyboard.insertText("REMOTE ");
+    const changed = long.slice(0, 2) + "REMOTE " + long.slice(2);
+    await expect(editor).toContainText(changed);
+    await expect(slider).toBeVisible();
+    await expect(slider.getByRole("option", { selected: true })).toHaveAccessibleName(changed);
+    const offset = async () =>
+      page.evaluate(() => {
+        const start = document.querySelector(".cm-alt-bracket.start")!;
+        const text = start.nextSibling;
+        if (!text) throw Error("No text after the range start");
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const rect = range.getClientRects()[0];
+        const gap = document.querySelector(".slider-current")!.getBoundingClientRect();
+        return { offset: gap.top - rect.top, height: gap.height };
+      });
+    const stationary = await offset();
+    await page.evaluate(() => window.scrollBy(0, 100));
+    await expect
+      .poll(async () => Math.abs((await offset()).offset - stationary.offset))
+      .toBeLessThan(1);
+    expect((await offset()).height).toBeGreaterThan(40);
+    evidence.remoteAndScroll = true;
+    await remote.close();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await editor.focus();
+    await editor.press("ControlOrMeta+Shift+Enter");
+    await expect.poll(() => json("cat", "flip", "--json").dim.length).toBeGreaterThan(0);
+    evidence.ghostShortcut = true;
   },
 );

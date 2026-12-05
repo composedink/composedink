@@ -79,7 +79,8 @@ try {
     .getByRole("region", { name: "Alternatives" })
     .getByRole("button", { name: "Next" })
     .click();
-  await page.locator(".alt-widget").getByRole("button", { name: "Next version" }).click();
+  await editor.focus();
+  await editor.press("Alt+ArrowDown");
   await expect(editor).toContainText("to use tools.");
   await expect(feedback.locator('[data-code="style:adverb"]')).toHaveCount(1);
   await feedback.locator('.rule-group[data-rule="style:adverb"] .rule-toggle').click();

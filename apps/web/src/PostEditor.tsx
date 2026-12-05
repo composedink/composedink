@@ -21,6 +21,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { EditorView } from "@codemirror/view";
 import { LoroDoc } from "loro-crdt";
 import {
+  altViews,
   bodyWords,
   frontmatterBlock,
   frontmatterProblem,
@@ -80,6 +81,8 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
   );
   const [composing, setComposing] = useState(false);
   const transport = useRef<EditorTransport | null>(null);
+  const [currentAlt, setCurrentAlt] = useState<Alt | null>(null);
+  const [writingVersion, setWritingVersion] = useState(false);
   const [alts, setAlts] = useState<Alt[]>([]);
   const liveAlts = useRef<Alt[]>([]);
   const [status, setStatus] = useState<SaveState>("Connecting");
@@ -223,7 +226,15 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
                 )
                 .catch(fail("page"));
             }),
-            alternativeWidget((alt, action) => altOperation(connection, alt, action)),
+            alternativeWidget(
+              (alt, action) => altOperation(connection, alt, action),
+              (alt, text) =>
+                connection.operation("alt.add", { doc: id, alt, text, by: { kind: "human" } }),
+              (alt, writing) => {
+                setCurrentAlt(alt);
+                setWritingVersion(writing);
+              },
+            ),
             threadHighlights(() => ({
               shown: zenNow.current ? [] : shownThreads(liveThreads.current, filterNow.current),
               active: activeNow.current,
@@ -259,6 +270,10 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
             }),
           ]);
         refreshThreads();
+        const valid = altViews(doc);
+        liveAlts.current = valid;
+        setAlts(valid);
+        view?.dispatch({ effects: setAlternatives.of(valid) });
         relayout();
         const source = doc.getText("mdx").toString();
         setSource(source);
@@ -319,21 +334,6 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
                 typeof result.diagnostic !== "string"
               )
                 return;
-              if ("alts" in result && Array.isArray(result.alts)) {
-                const valid = result.alts.filter(
-                  (a): a is Alt =>
-                    !!a &&
-                    typeof a === "object" &&
-                    typeof a.id === "string" &&
-                    typeof a.from === "number" &&
-                    typeof a.to === "number" &&
-                    typeof a.active === "number" &&
-                    typeof a.count === "number",
-                );
-                liveAlts.current = valid;
-                setAlts(valid);
-                view?.dispatch({ effects: setAlternatives.of(valid) });
-              }
               const lintBlocks: NonNullable<LintSnapshot["blocks"]>[number][] = [];
               const blocks: Inspection["blocks"] = [];
               for (const block of result.blocks) {
@@ -741,7 +741,12 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
           </aside>
         )}
       </div>
-      <footer className="statusbar" aria-label="Status bar">
+      <footer
+        data-alternative={currentAlt?.id}
+        data-writing-version={writingVersion}
+        className="statusbar"
+        aria-label="Status bar"
+      >
         <span
           data-testid="word-count"
           className={over > 0 ? "words over" : "words"}

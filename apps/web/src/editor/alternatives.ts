@@ -1,5 +1,6 @@
 import { keymap, type EditorView } from "@codemirror/view";
-export type Alt = { id: string; from: number; to: number; active: number; count: number };
+import type { altViews } from "@composedink/core";
+export type Alt = ReturnType<typeof altViews>[number];
 export function alternativeKeys(
   current: () => Alt[],
   run: (id: string, action: "next" | "prev" | "keep" | "ghost") => void,

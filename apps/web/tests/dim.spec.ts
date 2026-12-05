@@ -83,16 +83,18 @@ try {
     .getByRole("region", { name: "Alternatives" })
     .getByRole("button", { name: "Next" })
     .click();
-  const widget = page.locator(".alt-widget");
-  await expect(widget.locator(".alt-count")).toHaveText("1 / 2");
-  await widget.getByRole("button", { name: "Next version" }).click();
+  const widget = page.locator(".alt-slider");
+  await expect(widget.locator(".slider-position")).toHaveText("1 / 2");
+  await editor.focus();
+  await editor.press("Alt+ArrowDown");
   await expect(editor)
     .toContainText("Agent sentence.")
     .catch(async (e) => {
       console.log(await page.locator("body").innerText());
       throw e;
     });
-  await widget.getByRole("button", { name: "Previous version" }).click();
+  await editor.focus();
+  await editor.press("Alt+ArrowUp");
   expect(JSON.parse(cli("cat", "editor", "--json")).dim.length).toBeGreaterThan(0);
   await editor.press("ControlOrMeta+a");
   await editor.press("ArrowLeft");
@@ -110,8 +112,8 @@ try {
     .getByRole("region", { name: "Alternatives" })
     .getByRole("button", { name: "Next" })
     .click();
-  await widget.getByRole("button", { name: "More choices" }).click();
-  await page.getByRole("menuitem", { name: "Keep and ghost the rest", exact: true }).click();
+  await editor.focus();
+  await editor.press("ControlOrMeta+Shift+Enter");
   await expect(page.getByTestId("alt-count")).toHaveCount(0);
   await editor.press("ControlOrMeta+a");
   await page.getByRole("button", { name: "Stash selection", exact: true }).click();
@@ -171,7 +173,8 @@ try {
     .getByRole("region", { name: "Alternatives" })
     .getByRole("button", { name: "Next" })
     .click();
-  await page.locator(".alt-widget").getByRole("button", { name: "Next version" }).click();
+  await editor.focus();
+  await editor.press("Alt+ArrowDown");
   await expect(editor).toContainText("Crossing replacement.");
   await editor.press("ControlOrMeta+a");
   await page.keyboard.insertText("Typed across boundary.");

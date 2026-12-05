@@ -64,7 +64,7 @@ try {
   await editor.press("ArrowLeft");
   await editor.press("Alt+ArrowDown");
   await expect(editor).toContainText("Agent sentence.");
-  await expect(page.locator(".alt-widget .alt-count")).toHaveText("2 / 2");
+  await expect(page.locator(".alt-slider .slider-position")).toHaveText("2 / 2");
   await editor.press("ControlOrMeta+End");
   await page.keyboard.insertText(" Later typing.");
   await expect(page.getByRole("status")).toHaveText("Saved");
@@ -77,13 +77,15 @@ try {
     .getByRole("region", { name: "Alternatives" })
     .getByRole("button", { name: "Next" })
     .click();
-  const widget = page.locator(".alt-widget");
-  await expect(widget.locator(".alt-count")).toHaveText("1 / 2");
-  await widget.getByRole("button", { name: "Next version" }).click();
+  const widget = page.locator(".alt-slider");
+  await expect(widget.locator(".slider-position")).toHaveText("1 / 2");
+  await editor.focus();
+  await editor.press("Alt+ArrowDown");
   await expect(editor).toContainText("Agent sentence.");
-  await widget.getByRole("button", { name: "Keep", exact: true }).click();
+  await editor.focus();
+  await editor.press("ControlOrMeta+Enter");
   await expect(page.getByTestId("alt-count")).toHaveCount(0);
-  await expect(widget).toHaveCount(0);
+  await expect(widget).toBeHidden();
   expect(JSON.parse(cli("stash", "list", "editor"))).toMatchObject([{ text: "First sentence." }]);
   await page.screenshot({ path: join(root, "test-results/plan-04-alternatives.png") });
   await writeFile(

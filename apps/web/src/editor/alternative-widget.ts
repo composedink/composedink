@@ -1,26 +1,13 @@
-import { StateEffect, StateField, type EditorState } from "@codemirror/state";
-import {
-  Decoration,
-  EditorView,
-  showTooltip,
-  WidgetType,
-  type Tooltip,
-  type TooltipView,
-} from "@codemirror/view";
+import { Prec, StateEffect, StateField } from "@codemirror/state";
+import { Decoration, EditorView, keymap, ViewPlugin, WidgetType } from "@codemirror/view";
+import { splitSentences } from "@composedink/lint/prose";
 import type { Alt } from "./alternatives";
 import { describe } from "../Notice";
 
-export type AltAction = "next" | "prev" | "keep" | "ghost";
-/** The newest alternatives from the authority (their ranges at that read). */
+export type AltAction = "next" | "prev" | "keep" | "ghost" | number;
 export const setAlternatives = StateEffect.define<readonly Alt[]>();
-const setHover = StateEffect.define<string | null>();
-interface Shown {
-  alts: readonly Alt[];
-  hover: string | null;
-  /** One tooltip object per shown alternative, so focus survives flips inside the widget. */
-  tooltip: Tooltip | null;
-  id: string | null;
-}
+const hover = StateEffect.define<string | null>();
+const writing = StateEffect.define<boolean>();
 class Bracket extends WidgetType {
   constructor(
     readonly end: boolean,
@@ -39,196 +26,330 @@ class Bracket extends WidgetType {
   }
 }
 const at = (alts: readonly Alt[], pos: number) => alts.find((a) => pos >= a.from && pos <= a.to);
-function svg(path: string) {
-  const ns = "http://www.w3.org/2000/svg";
-  const icon = document.createElementNS(ns, "svg");
-  icon.setAttribute("viewBox", "0 0 16 16");
-  icon.setAttribute("width", "14");
-  icon.setAttribute("height", "14");
-  icon.setAttribute("aria-hidden", "true");
-  const p = document.createElementNS(ns, "path");
-  p.setAttribute("d", path);
-  p.setAttribute("fill", "none");
-  p.setAttribute("stroke", "currentColor");
-  p.setAttribute("stroke-width", "1.75");
-  p.setAttribute("stroke-linecap", "round");
-  icon.append(p);
-  return icon;
-}
-/**
- * The in-place alternative widget: above the range under the caret (or the pointer), it shows
- * `2 / 3`, previous and next, Keep, and a menu with Keep and ghost the rest. Tab from the editor
- * reaches it; Escape returns to the text. ⌥↑/⌥↓/⌘⏎ keep working in the text.
- */
-export function alternativeWidget(run: (alt: string, action: AltAction) => Promise<unknown>) {
-  let clearHover: ReturnType<typeof setTimeout> | undefined;
-  const field: StateField<Shown> = StateField.define<Shown>({
-    create: () => ({ alts: [], hover: null, tooltip: null, id: null }),
-    update(value, tr) {
-      let { alts, hover } = value;
-      if (tr.docChanged)
-        alts = alts.map((a) => ({
-          ...a,
-          from: tr.changes.mapPos(a.from, -1),
-          to: tr.changes.mapPos(a.to, 1),
-        }));
-      for (const e of tr.effects) {
-        if (e.is(setAlternatives)) alts = e.value;
-        if (e.is(setHover)) hover = e.value;
-      }
-      const alt = at(alts, tr.state.selection.main.head) ?? alts.find((a) => a.id === hover);
-      if (!alt) return { alts, hover, tooltip: null, id: null };
-      const tooltip =
-        value.id === alt.id && value.tooltip && value.tooltip.pos === alt.from
-          ? value.tooltip
-          : { pos: alt.from, above: true, strictSide: true, arrow: false, create: view(alt.id) };
-      return { alts, hover, tooltip, id: alt.id };
-    },
-    provide: (f) => [
-      showTooltip.from(f, (v) => v.tooltip),
-      // The range the widget governs, washed lightly while the widget shows.
-      EditorView.decorations.compute([f], (state) => {
-        const v = state.field(f);
-        return Decoration.set(
-          v.alts.flatMap((alt) =>
-            alt.to > alt.from
-              ? [
-                  Decoration.widget({ widget: new Bracket(false, alt.active > 0), side: 1 }).range(
-                    alt.from,
-                  ),
-                  Decoration.widget({ widget: new Bracket(true, alt.active > 0), side: -1 }).range(
-                    alt.to,
-                  ),
-                ]
-              : [],
+export const sliderScope = (text: string) => (/\s/.test(text.trim()) ? "Sentence" : "Word");
+export function alternativeWidget(
+  run: (id: string, action: AltAction) => Promise<unknown>,
+  add: (id: string, text: string) => Promise<unknown>,
+  onCurrent: (alt: Alt | null, writing: boolean) => void,
+) {
+  const field = StateField.define<{ alts: readonly Alt[]; hover: string | null; writing: boolean }>(
+    {
+      create: () => ({ alts: [], hover: null, writing: false }),
+      update(value, tr) {
+        let alts = value.alts;
+        if (tr.docChanged)
+          alts = alts.map((a) => ({
+            ...a,
+            from: tr.changes.mapPos(a.from, -1),
+            to: tr.changes.mapPos(a.to, 1),
+          }));
+        let next = { ...value, alts };
+        for (const e of tr.effects) {
+          if (e.is(setAlternatives)) next.alts = e.value;
+          if (e.is(hover)) next.hover = e.value;
+          if (e.is(writing)) next.writing = e.value;
+        }
+        return next;
+      },
+      provide: (f) =>
+        EditorView.decorations.compute([f], (state) =>
+          Decoration.set(
+            state.field(f).alts.flatMap((a) =>
+              a.to > a.from && a.to <= state.doc.length
+                ? [
+                    Decoration.widget({
+                      widget: new Bracket(false, a.active > 0),
+                      side: 1,
+                    }).range(a.from),
+                    Decoration.widget({
+                      widget: new Bracket(true, a.active > 0),
+                      side: -1,
+                    }).range(a.to),
+                  ]
+                : [],
+            ),
+            true,
           ),
-          true,
-        );
-      }),
-    ],
-  });
-  const current = (state: EditorState, id: string) =>
-    state.field(field).alts.find((a) => a.id === id);
-  function view(id: string) {
-    return (editor: EditorView): TooltipView => {
-      const dom = document.createElement("div");
-      dom.className = "alt-widget";
-      dom.setAttribute("role", "toolbar");
-      dom.dataset.alt = id;
-      const count = document.createElement("span");
-      count.className = "alt-count";
-      const button = (label: string, title: string, content: string | SVGElement) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.setAttribute("aria-label", label);
-        b.title = title;
-        b.append(content);
-        return b;
-      };
-      const prev = button("Previous version", "Previous version (⌥↑)", svg("M4 10l4-4 4 4"));
-      const next = button("Next version", "Next version (⌥↓)", svg("M4 6l4 4 4-4"));
-      const keep = button("Keep", "Keep this version; the others go to the stash (⌘⏎)", "Keep");
-      keep.className = "keep";
-      const more = button("More choices", "More choices", svg("M3.5 8h.01M8 8h.01M12.5 8h.01"));
-      more.setAttribute("aria-haspopup", "menu");
-      more.setAttribute("aria-expanded", "false");
-      const menu = document.createElement("div");
-      menu.className = "alt-menu";
-      menu.setAttribute("role", "menu");
-      menu.hidden = true;
-      const ghost = document.createElement("button");
-      ghost.type = "button";
-      ghost.setAttribute("role", "menuitem");
-      ghost.textContent = "Keep and ghost the rest";
-      ghost.title = "Keep this version and leave the others in the text, ghosted (⌘⇧⏎)";
-      menu.append(ghost);
-      // A failure shows here, beside the control that failed, in the page's notice style.
-      const error = document.createElement("div");
-      error.className = "notice alt-error";
-      error.setAttribute("role", "alert");
-      error.hidden = true;
-      dom.append(count, prev, next, keep, more, menu, error);
-      const render = () => {
-        const alt = current(editor.state, id);
-        if (!alt) return;
-        count.textContent = `${alt.active + 1} / ${alt.count}`;
-        dom.setAttribute("aria-label", `Alternative: version ${alt.active + 1} of ${alt.count}`);
-      };
-      const toggleMenu = (open: boolean) => {
-        menu.hidden = !open;
-        more.setAttribute("aria-expanded", String(open));
-        if (open) ghost.focus();
-      };
-      const act = (action: AltAction) => {
-        error.hidden = true;
-        toggleMenu(false);
-        void run(id, action).then(
-          () => {
-            // A kept alternative leaves; the writer goes back to the text.
-            if (action === "keep" || action === "ghost") editor.focus();
-          },
-          (e: unknown) => {
-            const notice = describe(e);
-            error.replaceChildren();
-            for (const [text, className] of [
-              [notice.title, "notice-title"],
-              [notice.detail, "notice-detail"],
-            ] as const)
-              if (text) {
-                const p = document.createElement("p");
-                p.className = className;
-                p.textContent = text;
-                error.append(p);
-              }
-            if (notice.code) error.dataset.code = notice.code;
-            error.hidden = false;
-          },
-        );
-      };
-      prev.addEventListener("click", () => act("prev"));
-      next.addEventListener("click", () => act("next"));
-      keep.addEventListener("click", () => act("keep"));
-      ghost.addEventListener("click", () => act("ghost"));
-      more.addEventListener("click", () => toggleMenu(menu.hidden === true));
-      // Clicking the widget must not move the editor's caret out of the range.
-      dom.addEventListener("mousedown", (e) => {
-        if (!(e.target as HTMLElement).closest("button")) e.preventDefault();
-      });
-      dom.addEventListener("mouseenter", () => clearTimeout(clearHover));
-      dom.addEventListener("mouseleave", () => schedule(editor));
-      dom.addEventListener("keydown", (e) => {
-        if (e.key !== "Escape") return;
-        e.preventDefault();
-        if (!menu.hidden) {
-          toggleMenu(false);
-          more.focus();
-        } else editor.focus();
-      });
-      render();
-      return { dom, update: render };
-    };
-  }
-  const schedule = (editor: EditorView) => {
-    clearTimeout(clearHover);
-    clearHover = setTimeout(() => {
-      if (editor.state.field(field).hover !== null) editor.dispatch({ effects: setHover.of(null) });
-    }, 500);
+        ),
+    },
+  );
+  const current = (view: EditorView) => {
+    const value = view.state.field(field);
+    if (!view.state.selection.main.empty) return undefined;
+    return (
+      value.alts.find((a) => a.id === value.hover) ?? at(value.alts, view.state.selection.main.head)
+    );
   };
-  const pointer = EditorView.domEventHandlers({
-    mousemove(event, editor) {
-      const pos = editor.posAtCoords({ x: event.clientX, y: event.clientY });
-      const alt = pos === null ? undefined : at(editor.state.field(field).alts, pos);
-      if (alt) {
-        clearTimeout(clearHover);
-        if (editor.state.field(field).hover !== alt.id)
-          editor.dispatch({ effects: setHover.of(alt.id) });
-      } else if (editor.state.field(field).hover !== null) schedule(editor);
-      return false;
-    },
-    mouseleave(_event, editor) {
-      if (editor.state.field(field).hover !== null) schedule(editor);
-      return false;
-    },
+  let leave: ReturnType<typeof setTimeout> | undefined;
+  const plugin = ViewPlugin.define((view) => {
+    const dom = document.createElement("div");
+    dom.className = "alt-slider";
+    dom.hidden = true;
+    const input = document.createElement("input");
+    input.className = "version-slot";
+    input.placeholder = "Write another version";
+    input.setAttribute("aria-label", "Write another version");
+    const error = document.createElement("div");
+    error.className = "notice slider-error";
+    error.setAttribute("role", "alert");
+    error.hidden = true;
+    const position = document.createElement("span");
+    position.className = "slider-position sr-only";
+    const announce = document.createElement("span");
+    announce.className = "sr-only";
+    announce.setAttribute("aria-live", "polite");
+    dom.append(announce);
+    view.dom.append(dom);
+    let shown: Alt | undefined;
+    let signature = "";
+    let busy = false;
+    const report = (e: unknown) => {
+      const notice = describe(e);
+      error.textContent = [notice.title, notice.detail].filter(Boolean).join(" ");
+      error.hidden = false;
+      measure();
+    };
+    const act = (action: AltAction) => {
+      if (!shown || busy) return;
+      busy = true;
+      error.hidden = true;
+      void run(shown.id, action)
+        .catch(report)
+        .finally(() => {
+          busy = false;
+        });
+    };
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        view.dispatch({ effects: writing.of(false) });
+        view.focus();
+      }
+      if (event.key !== "Enter" || !input.value.trim() || !shown || busy || event.isComposing)
+        return;
+      event.preventDefault();
+      busy = true;
+      error.hidden = true;
+      void add(shown.id, input.value)
+        .then(() => {
+          input.value = "";
+          view.dispatch({ effects: writing.of(false) });
+          view.focus();
+        }, report)
+        .finally(() => {
+          busy = false;
+        });
+    });
+    dom.addEventListener("keydown", (event) => {
+      if (event.target === input) return;
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        event.preventDefault();
+        act(event.key === "ArrowUp" ? "prev" : "next");
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        view.focus();
+      }
+    });
+    dom.addEventListener("mouseenter", () => clearTimeout(leave));
+    dom.addEventListener("mouseleave", () => schedule(view));
+    function measure() {
+      view.requestMeasure({
+        key: dom,
+        read() {
+          const alt = current(view);
+          if (!alt || alt.to > view.state.doc.length) return null;
+          const text = view.state.sliceDoc(alt.from, alt.to);
+          if (splitSentences(text).length > 1 || /\n\s*\n/.test(text)) return null;
+          const edge = view.coordsAtPos(alt.from, 1),
+            first = view.coordsAtPos(Math.min(alt.to, alt.from + 1), -1),
+            last = view.coordsAtPos(Math.max(alt.from, alt.to - 1), 1);
+          if (!edge || !first || !last) return null;
+          const origin = view.dom.getBoundingClientRect(),
+            content = view.contentDOM.getBoundingClientRect();
+          const node = view.domAtPos(Math.min(alt.to, alt.from + 1)).node;
+          const element = node instanceof Element ? node : node.parentElement;
+          if (!element) return null;
+          const style = getComputedStyle(element);
+          const lh = parseFloat(style.lineHeight) || view.defaultLineHeight;
+          const pad = Math.max(0, (lh - first.bottom + first.top) / 2);
+          const gap = last.bottom - first.top + pad * 2;
+          const context = document.createElement("canvas").getContext("2d");
+          if (!context) return null;
+          context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const texts = alt.versions.map((v, i) => (i === alt.active ? text : (v.text ?? "")));
+          const width = Math.min(
+            Math.max(140, ...texts.map((t) => context.measureText(t).width + 24)),
+            content.right - edge.left + 22,
+          );
+          return {
+            alt,
+            text,
+            texts,
+            lh,
+            gap,
+            width,
+            left: edge.left - origin.left - 10,
+            top: first.top - origin.top - pad - alt.active * lh - 1,
+            font: `${style.fontStyle} ${style.fontWeight} ${style.fontSize}/${lh}px ${style.fontFamily}`,
+            writing: view.state.field(field).writing,
+          };
+        },
+        write(layout) {
+          if (!layout) {
+            if (!dom.hidden) onCurrent(null, false);
+            dom.hidden = true;
+            shown = undefined;
+            signature = "";
+            return;
+          }
+          const { alt, texts, lh, gap } = layout;
+          const key = JSON.stringify([
+            alt,
+            layout.text,
+            layout.writing,
+            layout.gap,
+            layout.lh,
+            layout.font,
+          ]);
+          if (key !== signature) {
+            const previous = shown;
+            const focused = document.activeElement;
+            const focusIndex =
+              focused instanceof HTMLElement && dom.contains(focused)
+                ? focused.dataset.version
+                : undefined;
+            shown = alt;
+            signature = key;
+            dom.replaceChildren(position, announce);
+            dom.dataset.alt = alt.id;
+            const before = document.createElement("div"),
+              after = document.createElement("div"),
+              now = document.createElement("div");
+            before.className = "slider-glass slider-before";
+            after.className = "slider-glass slider-after";
+            now.className = "slider-current";
+            now.style.height = `${gap}px`;
+            const list = document.createElement("div");
+            list.className = "slider-stack";
+            list.setAttribute("role", "listbox");
+            list.setAttribute("aria-label", "Alternative versions");
+            texts.forEach((text, i) => {
+              const row = document.createElement("button");
+              row.type = "button";
+              row.className = "version-row";
+              row.dataset.version = String(i);
+              row.setAttribute("role", "option");
+              row.setAttribute("aria-selected", String(i === alt.active));
+              row.setAttribute("aria-label", text || "Empty version");
+              row.style.height = `${i === alt.active ? gap : lh}px`;
+              if (i !== alt.active) row.textContent = text || "\u00a0";
+              row.addEventListener("click", () => act(i));
+              list.append(row);
+            });
+            before.style.height = `${alt.active * lh}px`;
+            after.style.top = `${alt.active * lh + gap}px`;
+            if (layout.writing) {
+              input.style.height = `${lh}px`;
+              list.append(input);
+            }
+            dom.append(before, now, after, list, error);
+            now.style.top = `${alt.active * lh}px`;
+            if (
+              previous?.id === alt.id &&
+              previous.active !== alt.active &&
+              !matchMedia("(prefers-reduced-motion: reduce)").matches
+            ) {
+              for (const row of list.querySelectorAll<HTMLElement>(
+                ".version-row:not([aria-selected=true])",
+              ))
+                row.animate(
+                  [
+                    { transform: `translateY(${Math.sign(alt.active - previous.active) * lh}px)` },
+                    { transform: "translateY(0)" },
+                  ],
+                  { duration: 200, easing: "cubic-bezier(.2,.8,.2,1)" },
+                );
+            }
+            position.textContent = `${alt.active + 1} / ${alt.count}`;
+            announce.textContent = `Version ${alt.active + 1} of ${alt.count}: ${layout.text}`;
+            onCurrent(alt, layout.writing);
+            if (layout.writing && (focused === view.contentDOM || focused === input)) input.focus();
+            else if (focusIndex !== undefined)
+              dom.querySelector<HTMLElement>(`[data-version="${focusIndex}"]`)?.focus();
+          }
+          dom.hidden = false;
+          Object.assign(dom.style, {
+            left: `${layout.left}px`,
+            top: `${layout.top}px`,
+            width: `${layout.width}px`,
+            font: layout.font,
+            lineHeight: `${lh}px`,
+          });
+          if (layout.writing && document.activeElement === view.contentDOM) input.focus();
+        },
+      });
+    }
+    const resize = new ResizeObserver(measure);
+    resize.observe(view.contentDOM);
+    window.addEventListener("scroll", measure, true);
+    measure();
+    return {
+      update: measure,
+      destroy() {
+        resize.disconnect();
+        window.removeEventListener("scroll", measure, true);
+        clearTimeout(leave);
+        dom.remove();
+      },
+    };
   });
-  return [field, pointer];
+  function schedule(view: EditorView) {
+    clearTimeout(leave);
+    leave = setTimeout(() => {
+      if (
+        view.state.field(field).hover !== null &&
+        !view.dom.querySelector(".alt-slider:focus-within")
+      )
+        view.dispatch({ effects: hover.of(null) });
+    }, 400);
+  }
+  return [
+    field,
+    plugin,
+    Prec.highest(
+      keymap.of([
+        {
+          key: "Tab",
+          run(view) {
+            const alt = current(view);
+            if (
+              !alt ||
+              splitSentences(view.state.sliceDoc(alt.from, alt.to)).length > 1 ||
+              view.state.field(field).writing
+            )
+              return false;
+            view.dispatch({ effects: writing.of(true) });
+            return true;
+          },
+        },
+      ]),
+    ),
+    EditorView.domEventHandlers({
+      mousemove(event, view) {
+        if (event.target instanceof Element && event.target.closest(".alt-slider")) return false;
+        const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+        const alt = pos === null ? undefined : at(view.state.field(field).alts, pos);
+        if (alt) {
+          clearTimeout(leave);
+          if (view.state.field(field).hover !== alt.id)
+            view.dispatch({ effects: hover.of(alt.id) });
+        } else if (view.state.field(field).hover !== null) schedule(view);
+        return false;
+      },
+      mouseleave(_event, view) {
+        schedule(view);
+        return false;
+      },
+    }),
+  ];
 }

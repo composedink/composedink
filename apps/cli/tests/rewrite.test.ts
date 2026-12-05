@@ -9,10 +9,11 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 it("real CLI rewrite uses the HTTP provider and replays its receipt", async () => {
   let calls = 0;
+  let reply = '["one","two","three"]';
   const provider = createServer(async (req, res) => {
     for await (const chunk of req) void chunk;
     calls++;
-    res.end(JSON.stringify({ choices: [{ message: { content: '["one","two","three"]' } }] }));
+    res.end(JSON.stringify({ choices: [{ message: { content: reply } }] }));
   });
   await new Promise<void>((r) => provider.listen(0, "127.0.0.1", r));
   const address = provider.address();
@@ -93,6 +94,28 @@ it("real CLI rewrite uses the HTTP provider and replays its receipt", async () =
       });
       expect(response.isError).not.toBe(true);
       expect(calls).toBe(1);
+      reply = '["four","five"]';
+      const alt: string = after.alts[0].id;
+      expect(await cli("alt", "rewrite", "post", "--alt", alt, "--count", "2")).toEqual({
+        alt,
+        detached: [],
+      });
+      reply = '["six"]';
+      const more = await client.callTool({
+        name: "alt_rewrite",
+        arguments: { doc: "post", alt, count: 1 },
+      });
+      expect(more.isError).not.toBe(true);
+      const stack = (await cli("cat", "post", "--json")).alts[0];
+      expect(stack.versions.map((v: { text: string }) => v.text)).toEqual([
+        "Original sentence.",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+      ]);
     } finally {
       await client.close();
     }

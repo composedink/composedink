@@ -180,3 +180,89 @@ it.each([false, true])(
     }
   },
 );
+it("adds model versions to an existing alternative and names the versions it already has", async () => {
+  const f = await fixture();
+  try {
+    const first = (await f.run("alt.rewrite", f.input)) as { alt: string };
+    await f.run("alt.flip", { doc: "post", alt: first.alt, to: 2 });
+    f.reply('["Version D","Version E"]');
+    const before = f.a.read("post");
+    expect(
+      await f.run("alt.rewrite", { doc: "post", alt: first.alt, count: 2, request: "more" }),
+    ).toEqual({ alt: first.alt, detached: [] });
+    const after = f.a.read("post");
+    expect(after.text).toBe(before.text);
+    expect(after.alts[0]).toMatchObject({ active: 2, count: 6 });
+    expect(after.alts[0].versions.slice(4)).toMatchObject([
+      { text: "Version D", by: { kind: "model", model: "double" } },
+      { text: "Version E", by: { kind: "model", model: "double" } },
+    ]);
+    expect(
+      JSON.parse((f.requests[1] as { messages: { content: string }[] }).messages[1].content),
+    ).toEqual({
+      text: "Version B",
+      existing: ["Original sentence.", " Version A ", "Version C"],
+    });
+    expect(await f.run("stash.list", { doc: "post" })).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+it("rejects a model version the alternative already has, without mutation", async () => {
+  const f = await fixture();
+  try {
+    const first = (await f.run("alt.rewrite", f.input)) as { alt: string };
+    const before = f.a.read("post");
+    f.reply('["Version B","Version D","Version E"]');
+    await expect(f.run("alt.rewrite", { doc: "post", alt: first.alt })).rejects.toThrow(
+      "ProviderFailed",
+    );
+    f.reply('["Original sentence.","Version D","Version E"]');
+    await expect(f.run("alt.rewrite", { doc: "post", alt: first.alt })).rejects.toThrow(
+      "ProviderFailed",
+    );
+    expect(f.a.read("post")).toEqual(before);
+  } finally {
+    await f.close();
+  }
+});
+it("stashes model versions when their alternative was kept while the model worked", async () => {
+  const f = await fixture();
+  try {
+    const first = (await f.run("alt.rewrite", f.input)) as { alt: string };
+    f.reply('["Version D","Version E","Version F"]');
+    const slow = f.slow();
+    const pending = f.run("alt.rewrite", { doc: "post", alt: first.alt });
+    await slow.started;
+    await f.run("alt.resolve", { doc: "post", alt: first.alt, rest: "ghost" });
+    slow.release();
+    expect(await pending).toMatchObject({ detached: [{}, {}, {}].map(() => expect.any(String)) });
+    expect(f.a.read("post").alts).toEqual([]);
+    expect(
+      ((await f.run("stash.list", { doc: "post" })) as { text: string; reason: string }[]).map(
+        (v) => [v.text, v.reason],
+      ),
+    ).toEqual([
+      ["Version D", "detached"],
+      ["Version E", "detached"],
+      ["Version F", "detached"],
+    ]);
+  } finally {
+    await f.close();
+  }
+});
+it("needs exactly one of a selection and an alternative", async () => {
+  const f = await fixture();
+  try {
+    await expect(f.run("alt.rewrite", { doc: "post" })).rejects.toThrow("InvalidInvariant");
+    await expect(f.run("alt.rewrite", { ...f.input, alt: "any" })).rejects.toThrow(
+      "InvalidInvariant",
+    );
+    await expect(f.run("alt.rewrite", { doc: "post", alt: "missing" })).rejects.toThrow(
+      "UnknownAlt",
+    );
+    expect(f.calls()).toBe(0);
+  } finally {
+    await f.close();
+  }
+});

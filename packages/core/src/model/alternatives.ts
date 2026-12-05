@@ -175,17 +175,39 @@ export function propose(
   }
   return { alt: attach(doc, live.from, live.to, versions, by), detached: [] };
 }
+function append(
+  doc: LoroDoc,
+  alt: ReturnType<typeof readAlternative>,
+  texts: string[],
+  by: Author,
+) {
+  texts.forEach((text, n) =>
+    addAppend(doc, {
+      alt: alt.id,
+      order: alt.versions.length + n,
+      version: { text, dim: [], by, at: Date.now() },
+    }),
+  );
+  doc.commit();
+}
 export function addVersion(doc: LoroDoc, id: string, text: string, by: Author) {
   const alt = alternatives(doc).find((a) => a.id === id);
   if (!alt) throw Error("UnknownAlt");
-  const index = alt.versions.length;
-  addAppend(doc, {
-    alt: id,
-    order: index,
-    version: { text, dim: [], by, at: Date.now() },
-  });
+  append(doc, alt, [text], by);
+  return { alt: id, index: alt.versions.length };
+}
+/** Adds several versions at once; they go to the stash when the alternative is gone. */
+export function addVersions(doc: LoroDoc, id: string, texts: string[], by: Author) {
+  const alt = alternatives(doc).find((a) => a.id === id);
+  if (alt) {
+    append(doc, alt, texts, by);
+    return { alt: id, detached: [] };
+  }
+  const detached = texts.flatMap(
+    (text) => stash(doc, { text, dim: [], by, at: Date.now() }, "detached") ?? [],
+  );
   doc.commit();
-  return { alt: id, index };
+  return { detached };
 }
 export function flip(doc: LoroDoc, id: string, to: number | "next" | "prev") {
   const a = alternatives(doc).find((a) => a.id === id);

@@ -8,7 +8,14 @@ import { loadRewriteConfig, rewriteProvider, rewriteCount } from "../rewrite.ts"
 import { select } from "../model/selection.ts";
 import { lint } from "./lint.ts";
 import { apply } from "../model/apply.ts";
-import { propose, flip, resolve, addVersion } from "../model/alternatives.ts";
+import {
+  propose,
+  flip,
+  resolve,
+  addVersion,
+  addVersions,
+  altViews,
+} from "../model/alternatives.ts";
 import { ghost } from "../model/marks.ts";
 import { cut, removeStash, restore, stashList } from "../model/stash.ts";
 import { listDocs } from "../list.ts";
@@ -46,6 +53,18 @@ import { componentTemplate } from "../model/component-template.ts";
 import { login, requireSession, serverJson, sessionStatus, signOut } from "../session.ts";
 import { createShare, listLinks, revokeLink, shareCreateInput } from "../share.ts";
 const slug = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+/** A selection to rewrite into a new alternative, or an alternative to add versions to. */
+const rewriteInput = z
+  .object({
+    doc: z.string(),
+    at: selectionSchema.optional(),
+    alt: z.string().optional(),
+    instruction: z.string().optional(),
+    count: rewriteCount,
+  })
+  .refine((i) => (i.at === undefined) !== (i.alt === undefined), {
+    error: "InvalidInvariant: rewrite takes either a selection (at) or an alternative (alt)",
+  });
 const id = z.string().regex(/^composed:[a-z0-9-]+\/[a-z0-9-]+$/);
 /**
  * Who is acting, supplied by the adapter (studio human, CLI/MCP agent, model review). It labels
@@ -105,18 +124,7 @@ export const registry = [
   operation("component.check", z.object({ id }), false, ["component", "check"], (a, i) =>
     checkComponent(a.store.home, i.id, readFiles(a.get(i.id)).files),
   ),
-  operation(
-    "alt.rewrite",
-    z.object({
-      doc: z.string(),
-      at: selectionSchema,
-      instruction: z.string().optional(),
-      count: rewriteCount,
-    }),
-    true,
-    ["alt", "rewrite"],
-    (a, i) => performRewrite(a, i),
-  ),
+  operation("alt.rewrite", rewriteInput, true, ["alt", "rewrite"], (a, i) => performRewrite(a, i)),
   operation("lint", z.object({ doc: z.string() }), false, ["lint"], (a, i) => lint(a, i.doc)),
   operation(
     "ghost.set",
@@ -461,31 +469,41 @@ const pendingRewrites = new WeakMap<
 >();
 async function performRewrite(
   a: Authority,
-  i: {
-    doc: string;
-    at: import("zod").infer<typeof selectionSchema>;
-    instruction?: string;
-    count: number;
-  },
+  i: z.infer<typeof rewriteInput>,
   signal?: AbortSignal,
   commit: (run: () => Promise<unknown>) => Promise<unknown> = (run) => a.serialize(run),
 ) {
-  const text = await a.serialize(async () => {
-    const { fork, from, to } = select(a.get(i.doc), i.at);
+  const { at, alt } = i;
+  const source = await a.serialize(async () => {
+    const doc = a.get(i.doc);
+    if (alt !== undefined) {
+      const view = altViews(doc).find((v) => v.id === alt);
+      if (!view) throw Error("UnknownAlt");
+      const texts = view.versions.map((v) => v.text ?? "");
+      return {
+        text: texts[view.active],
+        existing: texts.filter((_, index) => index !== view.active),
+      };
+    }
+    if (at === undefined) throw Error("InvalidInvariant: select text to rewrite");
+    const { fork, from, to } = select(doc, at);
     if (from === to) throw Error("InvalidInvariant: select text to rewrite");
-    return fork.getText("mdx").toString().slice(from, to);
+    return { text: fork.getText("mdx").toString().slice(from, to) };
   });
   const config = await loadRewriteConfig(a.store.home);
   const { versions } = await rewriteProvider(
     config,
-    { text, instruction: i.instruction, count: i.count },
+    { ...source, instruction: i.instruction, count: i.count },
     signal,
   );
   return commit(async () => {
     if (signal?.aborted) throw Error("ProviderFailed: cancelled; fix: retry the rewrite");
-    return a.change(i.doc, (d) =>
-      propose(d, i.at, versions, { kind: "model", model: config.model }),
-    );
+    const by = { kind: "model", model: config.model } as const;
+    return a.change(i.doc, (d) => {
+      if (alt !== undefined) return addVersions(d, alt, versions, by);
+      if (at === undefined) throw Error("InvalidInvariant: select text to rewrite");
+      return propose(d, at, versions, by);
+    });
   });
 }
 const unqueued = new Set([
@@ -537,14 +555,7 @@ export function bind(a: Authority) {
       request ? a.store.journal.lookup(request, hash) : undefined,
     );
     if (prior) return prior.result;
-    const i = z
-      .object({
-        doc: z.string(),
-        at: selectionSchema,
-        instruction: z.string().optional(),
-        count: rewriteCount,
-      })
-      .parse(parsed);
+    const i = rewriteInput.parse(parsed);
     let pending = pendingRewrites.get(a);
     if (!pending) {
       pending = new Map();

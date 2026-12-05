@@ -60,18 +60,21 @@ TanStack Start is required. The website build moves to `@tanstack/react-start/pl
 
 Every post/component is a Loro document. `core/src/model/keys.ts` enumerates container names once. “Writer” below means the authoritative policy writer; the editor replica produces only typing history imported unchanged by that authority.
 
-| Doc       | Container  | Type and contents                                                                 | Single authoritative writer                           |
-| --------- | ---------- | --------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| post      | `meta`     | Map: schema, id, kind:"post", slug, createdAt                                     | authority model/meta via ops                          |
-| post      | `mdx`      | Text: full MDX including frontmatter; dim mark (`expand:"none"`)                  | authority model/text; imports editor typing unchanged |
-| post      | `alts`     | Map AltId → Map: start/end encoded cursors, versions list of `{text?,dim?,by,at}` | authority model/alternatives                          |
-| post      | `stash`    | MovableList: stable id, text, dim spans, by, at, reason `alt\|cut\|detached`      | authority model/stash                                 |
-| post      | `deps`     | Map Tag → `{id,version:semver\|"dev"}` intent                                     | authority model/deps                                  |
-| component | `meta`     | Map: schema, id, kind:"component", scope, name                                    | authority model/meta                                  |
-| component | `files`    | Map relative path → Text, including package.json                                  | authority model/files                                 |
-| component | `releases` | Map Version → immutable `{frontiers,sourceHash,artifactHash,at}`                  | authority model/releases via publish op               |
+| Doc       | Container        | Type and contents                                                                 | Single authoritative writer                           |
+| --------- | ---------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| post      | `meta`           | Map: schema, id, kind:"post", slug, createdAt                                     | authority model/meta via ops                          |
+| post      | `mdx`            | Text: full MDX including frontmatter; dim mark (`expand:"none"`)                  | authority model/text; imports editor typing unchanged |
+| post      | `alts`           | Map AltId → Map: start/end encoded cursors, versions list of `{text?,dim?,by,at}` | authority model/alternatives                          |
+| post      | `stash`          | MovableList: stable id, text, dim spans, by, at, reason `alt\|cut\|detached`      | authority model/stash                                 |
+| post      | `altAppends`     | Map key → `{alt,order,version}`: a version added to an alternative; written once  | authority model/alternatives                          |
+| post      | `altAppendsUsed` | Map key → `true`: the added version now lives in an entry, the prose or the stash | authority model/alternatives                          |
+| post      | `altParked`      | Map key → `{alt,version}`: a flip's copy of the text it moved out of the prose    | authority model/alternatives                          |
+| post      | `deps`           | Map Tag → `{id,version:semver\|"dev"}` intent                                     | authority model/deps                                  |
+| component | `meta`           | Map: schema, id, kind:"component", scope, name                                    | authority model/meta                                  |
+| component | `files`          | Map relative path → Text, including package.json                                  | authority model/files                                 |
+| component | `releases`       | Map Version → immutable `{frontiers,sourceHash,artifactHash,at}`                  | authority model/releases via publish op               |
 
-Exactly one alternative version slot has **no `text` property**; that slot is active and reads the live cursor range. An inactive empty string is valid. There is no stored active index. A flip saves the current snippet and marks, installs the chosen snippet and marks, and removes its stored text in one commit. Alternatives cannot partly overlap: a proposal widens over intersections, absorbs them, and stashes their inactive versions. Edge typing stays outside a range; typing across a boundary dissolves it and stashes inactive versions. Normalization validates one empty slot and repairs violations deterministically without discarding snippets.
+Exactly one alternative version slot has **no `text` property**; that slot is active and reads the live cursor range. An inactive empty string is valid. There is no stored active index. A flip saves the current snippet and marks, installs the chosen snippet and marks, and removes its stored text in one commit. Alternatives cannot partly overlap: a proposal widens over intersections, absorbs them, and stashes their inactive versions. Edge typing stays outside a range; typing across a boundary dissolves it and stashes inactive versions. Normalization validates one empty slot and repairs violations deterministically without discarding snippets. An operation that rewrites or deletes an `alts` entry can lose that key to a concurrent write from another device, so text that exists nowhere else is first written under a fresh key outside the entry: `alt.add` writes the new version to `altAppends`, and a flip writes the text it takes out of the prose to `altParked`. A version in an entry carries the `key` of its record. Whoever reads a record and takes over its text retires it: showing the version or removing the alternative deletes a parked copy and flags an added version in `altAppendsUsed`. A record the entry does not hold is read as a further version when its text is new, and its text is listed in the stash once the alternative is gone; neither read writes.
 
 Dim is only a mark; clean view is derived. `mdx` is the sole frontmatter/body representation. Post `deps` is intent, not the exact lock. Component `package.json.dependencies` belongs to that component; its resolved dependency graph is bundled into its remote. Only React, React DOM and the JSX runtime are shared singletons. Source hashes cover sorted file paths/bytes plus exact dependency resolutions and build settings; dependency changes invalidate the artifact. The export lock pins exact version, sourceHash and absolute entry URL. Post dependency roll-up waits for npm export (P5).
 
@@ -161,8 +164,15 @@ export interface Operations {
   "alt.propose"(
     i: Mutation<{ doc: DocHandle; at: Selection; versions: string[]; by: Author }>,
   ): Promise<{ alt?: AltId; detached: string[] }>;
+  /** Exactly one of `at` (a new alternative) and `alt` (more versions of an existing one). */
   "alt.rewrite"(
-    i: Mutation<{ doc: DocHandle; at: Selection; instruction?: string; count?: number }>,
+    i: Mutation<{
+      doc: DocHandle;
+      at?: Selection;
+      alt?: AltId;
+      instruction?: string;
+      count?: number;
+    }>,
   ): Promise<{ alt?: AltId; detached: string[] }>;
   "alt.add"(
     i: Mutation<{ doc: DocHandle; alt: AltId; text: string; by: Author }>,

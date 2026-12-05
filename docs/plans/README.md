@@ -31,6 +31,7 @@ the contracts and decisions; plan 01 contains the complete first slice.
 | 17  | [Shared links](./17-shared-links.md)                                                          | pinned/live preview links, render snapshots, named-guest comments, Share panel                                          | 16             | done 2026-11-07                                        |
 | 18  | [The writing surface](./18-writing-surface.md)                                                | home and new-post flow, settings strip, one error surface, prose layout, grouped feedback, in-place alternatives        | 13, 14, 15, 17 | done 2026-11-09                                        |
 | 19  | [The quiet writing surface](./19-quiet-writing-surface.md)                                    | brackets, frosted slider, selection actions and a single waking line                                                    | 18             | done 2026-12-05                                        |
+| 20  | [Quiet surface follow-ups](./20-quiet-surface-follow-ups.md)                                  | flip and Keep race, model versions for an existing alternative, slot focus ring, zen pointer wake                       | 19             | done 2026-12-05                                        |
 
 Dependency order is `01 → 02 → 03 → 04 → 05`, then `06/07/08`, then `09 → 12 → 10`.
 Plan 11 follows the completed writing/component units through 09. The default execution

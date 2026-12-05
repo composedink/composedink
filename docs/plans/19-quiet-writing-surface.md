@@ -25,7 +25,7 @@
 | Zero-width CodeMirror widget decorations at range boundaries                       | Brackets follow document mapping and wrapping without a gutter or underline.                                                                                                       |
 | Split glass above and below a clear live-text gap                                  | The editor renders the current passage. The measured gap keeps it sharp through wrap, resize, scroll and Loro changes.                                                             |
 | Paragraph ranges retain brackets and shortcuts, with no slider                     | The paragraph slider is not designed.                                                                                                                                              |
-| Zen suppresses pointer wake, keyboard focus still reveals controls                 | Required implementation call; owner confirmation remains open.                                                                                                                     |
+| Zen suppresses pointer wake, keyboard focus still reveals controls                 | Required implementation call. Reversed by the owner in plan 20.                                                                                                                    |
 | Keep and ghost remains a shortcut only                                             | Its visible home is not designed.                                                                                                                                                  |
 
 ### Implementation log

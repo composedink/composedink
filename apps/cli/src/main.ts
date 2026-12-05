@@ -154,6 +154,14 @@ try {
           by: { kind: "agent", name: "cli" },
         };
         break;
+      case "alt.add":
+        input = {
+          doc: positional[0],
+          alt: positional[1],
+          text: option("--text"),
+          by: { kind: "agent", name: "cli" },
+        };
+        break;
       case "alt.flip":
         input = {
           doc: positional[0],

@@ -75,12 +75,55 @@ it("composed list, composed stash remove, and a model request with no model set 
     );
     const names = (await client.listTools()).tools.map((t) => t.name);
     expect(names).toEqual(expect.arrayContaining(["doc_list", "stash_remove"]));
+    const post = json(["cat", "newer", "--json"]);
+    const applied = spawnSync(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        entry,
+        "apply",
+        "newer",
+        "--base",
+        post.base,
+        "--direct",
+        "--i-am-human",
+      ],
+      { env, encoding: "utf8", input: "Original sentence." },
+    );
+    expect(applied.status).toBe(0);
+    const fresh = json(["cat", "newer", "--json"]);
+    const { alt } = json([
+      "alt",
+      "propose",
+      "newer",
+      "--base",
+      fresh.base,
+      "--quote",
+      "Original sentence.",
+      "--version",
+      "Second.",
+    ]);
+    expect(json(["alt", "add", "newer", alt, "--text", "Third."])).toEqual({ alt, index: 2 });
+    const added = await client.callTool({
+      name: "alt_add",
+      arguments: { doc: "newer", alt, text: "Fourth.", by: { kind: "agent", name: "mcp" } },
+    });
+    expect(added.isError).not.toBe(true);
+    const versions = json(["cat", "newer", "--json"]).alts[0];
+    expect(versions).toMatchObject({ active: 0, count: 4 });
+    expect(versions.versions.map((v: { text: string }) => v.text)).toEqual([
+      "Original sentence.",
+      "Second.",
+      "Third.",
+      "Fourth.",
+    ]);
+    expect(json(["stash", "list", "newer"])).toEqual([]);
     const reply = await client.callTool({ name: "doc_list", arguments: {} });
     const [content] = reply.content as { text: string }[];
     // The stash edits made "older" the most recently updated post.
     expect(JSON.parse(content.text).docs.map((d: { id: string }) => d.id)).toEqual([
-      "older",
       "newer",
+      "older",
     ]);
   } finally {
     await client.close();

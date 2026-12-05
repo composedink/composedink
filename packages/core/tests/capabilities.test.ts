@@ -15,7 +15,13 @@ it("capability projection admits only implemented ops and rejects mode independe
     { mode: "propose" },
   );
   expect(mcpRegistry.map((t) => t.name)).toEqual(
-    expect.arrayContaining(["alt_rewrite", "ghost_set", "stash_restore", "component_publish"]),
+    expect.arrayContaining([
+      "alt_add",
+      "alt_rewrite",
+      "ghost_set",
+      "stash_restore",
+      "component_publish",
+    ]),
   );
   expect(mcpRegistry.map((t) => t.name)).not.toContain("doc_import");
 });

@@ -164,6 +164,9 @@ export interface Operations {
   "alt.rewrite"(
     i: Mutation<{ doc: DocHandle; at: Selection; instruction?: string; count?: number }>,
   ): Promise<{ alt?: AltId; detached: string[] }>;
+  "alt.add"(
+    i: Mutation<{ doc: DocHandle; alt: AltId; text: string; by: Author }>,
+  ): Promise<{ alt: AltId; index: number }>;
   "alt.flip"(
     i: Mutation<{ doc: DocHandle; alt: AltId; to: number | "next" | "prev" }>,
   ): Promise<{ active: number }>;

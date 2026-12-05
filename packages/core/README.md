@@ -56,6 +56,7 @@ each request. No endpoint, token reference or credential is stored in documents 
 export locks. Prompts and provider response/error bodies are not logged by default.
 
 ```sh
+composed alt add draft <alt-id> --text "Another version."
 composed alt rewrite draft --base <base-from-cat-json> --quote 'Selected text.' --count 3
 ```
 
@@ -162,3 +163,5 @@ inherited setting (`false` disables, `{}` enables with defaults) and custom patt
 replace by code. Reader, medium and budget read kind defaults, then meta, then frontmatter.
 `export.strip` keys leave exported MDX (hellotimber strips all three); import rebases the
 outside edit so the source and meta keep them.
+
+`alt.add {doc, alt, text, by}` appends a version without switching the showing slot, changing existing versions or writing to stash. The returned `index` is the append position on that device at commit time; concurrent appends converge in CRDT order. It has operation undo and is exposed as `alt_add` in MCP.

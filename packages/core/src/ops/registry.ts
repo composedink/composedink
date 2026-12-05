@@ -8,7 +8,7 @@ import { loadRewriteConfig, rewriteProvider, rewriteCount } from "../rewrite.ts"
 import { select } from "../model/selection.ts";
 import { lint } from "./lint.ts";
 import { apply } from "../model/apply.ts";
-import { propose, flip, resolve } from "../model/alternatives.ts";
+import { propose, flip, resolve, addVersion } from "../model/alternatives.ts";
 import { ghost } from "../model/marks.ts";
 import { cut, removeStash, restore, stashList } from "../model/stash.ts";
 import { listDocs } from "../list.ts";
@@ -164,6 +164,13 @@ export const registry = [
     true,
     ["alt", "propose"],
     (a, i) => a.change(i.doc, (d) => propose(d, i.at, i.versions, i.by)),
+  ),
+  operation(
+    "alt.add",
+    z.object({ doc: z.string(), alt: z.string(), text: z.string(), by: authorSchema }),
+    true,
+    ["alt", "add"],
+    (a, i) => a.change(i.doc, (d) => addVersion(d, i.alt, i.text, i.by)),
   ),
   operation(
     "alt.flip",

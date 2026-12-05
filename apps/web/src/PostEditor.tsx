@@ -329,7 +329,10 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
             ),
             EditorView.updateListener.of((update) => {
               // Anchors resolve on this replica, so comments follow typing before acknowledgement.
-              if (update.docChanged) refreshThreads();
+              if (update.docChanged) {
+                setSource(update.state.doc.toString());
+                refreshThreads();
+              }
               const { from, to } = update.state.selection.main;
               setHasSelection(from !== to);
               if (from !== to) chrome.revealSelection();

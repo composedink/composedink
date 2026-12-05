@@ -79,4 +79,21 @@ await withStudio("settings", async ({ origin, page: open, cli, json, shot, evide
   await editor.fill("---\ntitle: Filled\n---\n\nFilled body.");
   await expect.poll(text).toBe("---\ntitle: Filled\n---\n\nFilled body.");
   evidence.replaceAll = true;
+
+  await openMore(page);
+  const reader = page.getByRole("textbox", { name: "Reader", exact: true });
+  const budget = page.getByRole("spinbutton", { name: "Budget", exact: true });
+  await reader.press("ControlOrMeta+a");
+  await reader.pressSequentially("Practitioners");
+  await budget.press("ControlOrMeta+a");
+  await budget.pressSequentially("675");
+  await expect
+    .poll(() => ({
+      reader: /^reader: (.*)$/m.exec(text())?.[1],
+      budget: /^budget: (.*)$/m.exec(text())?.[1],
+    }))
+    .toEqual({ reader: "Practitioners", budget: "675" });
+  await expect(reader).toHaveValue("Practitioners");
+  await expect(budget).toHaveValue("675");
+  evidence.settingsKeepConsecutiveKeystrokes = true;
 });

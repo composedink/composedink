@@ -108,3 +108,17 @@
 ### 2026-12-05 — Review corrections
 
 - Appended versions have independent CRDT keys ordered by their append position and ID. A flip can change the live slot without replacing those keys. Absorb, resolve and dissolve either consume the key or move it to the stash under the same identity. Both replicas can recover an orphan independently and converge on one item. Older alternative entries keep their stored shape, and the existing repair and operation-undo paths still work. The replica tests first reproduced lost appends across five operations and on three replicas. The corrected model passed 20 focused tests, and the CLI/MCP integration passed.
+
+- A selection tooltip keeps its constructor across remote transactions. The browser spec edits a different paragraph from a second page and verifies the draft, focus and submission.
+
+- Leaving the version slot returns keyboard input to the document and retains the draft for that stack. The browser spec types in the document, reopens the draft, and holds an append request open to verify the read-only input. A remote Keep still discards the removed stack's draft.
+
+- A comment sheet keeps its active conversation when another client resolves it. The browser spec verifies the resolved label, focused draft, and delivery to that same thread before navigating away.
+
+- Review maps the current range through edits and retains its controls while lint is pending. The browser spec verifies focus through a remote edit, then checks that focus moves to Done when the card scrolls away or the last note is dismissed.
+
+- Reader and Budget read the live editor text, with kind defaults as the fallback. The browser spec uses consecutive keystrokes and verifies the full values in the form and saved frontmatter.
+
+- The first recursive run caught raw text mutations in the replica test fixture. The fixture now uses the model's text-edit helper. A browser rerun caught the selection test reading the tooltip before CodeMirror had positioned it. The test now waits for the same placement assertion to pass.
+
+- The final sequence passed formatting, lint and types for 261 files, all 9 recursive tasks with 185 core tests, all 17 web e2e specifications, web build, all 3 desktop package tasks and both desktop smoke checks. Neither sync test required a retry. The web build retained its chunk-size warning. Logs are in `tmp/quiet-gates/` with the `fixwave-` prefix.

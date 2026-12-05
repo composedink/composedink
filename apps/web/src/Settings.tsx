@@ -74,7 +74,7 @@ export function ReadingSettings({
   onUndo: (redo: boolean) => void;
   onSource: () => void;
 }) {
-  const title = frontmatterValues(text).title;
+  const stored = frontmatterValues(text);
   return (
     <section
       className="reading-settings"
@@ -88,8 +88,9 @@ export function ReadingSettings({
     >
       <h2>Reading settings</h2>
       {(["title", "reader", "medium", "budget"] as const).map((field) => {
+        const live = stored[field];
         const value =
-          field === "title" ? (typeof title === "string" ? title : "") : (reading[field] ?? "");
+          typeof live === "string" || typeof live === "number" ? live : (reading[field] ?? "");
         const disabled = blocked || !fields.includes(field);
         return (
           <label className="field" key={field}>

@@ -3,9 +3,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { authority, openStore, bind, undoSession, mcpRegistry } from "../src/node.ts";
-import type { LoroDoc } from "loro-crdt";
+import { LoroList, LoroMap, type LoroDoc } from "loro-crdt";
 import { z } from "zod";
-import { createPost, importTyping, replaceText } from "../src/model/text.ts";
+import { createPost, importTyping, normalize, replaceText } from "../src/model/text.ts";
 import {
   addVersion,
   alternatives,
@@ -478,4 +478,31 @@ it("reads empty alternatives and stash without creating roots", () => {
   expect(altViews(doc)).toEqual([]);
   expect(stashList(doc)).toEqual([]);
   expect(doc.getShallowValue()).toEqual(roots);
+});
+
+it("stashes a folded append once when a broken alternative is repaired", () => {
+  const { a, alt } = stack();
+  addVersion(a, alt, appendedText, by);
+  addVersion(a, alt, "Unfolded.", by);
+  flip(a, alt, 1);
+  addVersion(a, alt, "Later.", by);
+  const entry = a.getMap("alts").get(alt);
+  if (!(entry instanceof LoroMap)) throw Error("Expected a stored alternative");
+  const versions = entry.get("versions");
+  if (!(versions instanceof LoroList)) throw Error("Expected stored versions");
+  versions.push({ dim: [], by, at: 0 });
+  a.commit();
+  normalize(a);
+  expect(alternatives(a)).toEqual([]);
+  expect(
+    stashList(a)
+      .map((item) => item.text)
+      .sort(),
+  ).toEqual(["Later.", "Original.", appendedText, "Unfolded."].sort());
+});
+
+it("rejects an append to a post without alternatives without creating a root", () => {
+  const a = createPost("p", { kind: "post", meta: {}, text: "Lead." });
+  expect(() => addVersion(a, "missing", "Lost.", by)).toThrow("UnknownAlt");
+  expect(Object.keys(a.getShallowValue())).not.toContain("alts");
 });

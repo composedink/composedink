@@ -145,7 +145,7 @@ export function propose(
   return { alt: attach(doc, live.from, live.to, versions, by), detached: [] };
 }
 export function addVersion(doc: LoroDoc, id: string, text: string, by: Author) {
-  const alt = doc.getMap("alts").get(id);
+  const alt = doc.getShallowValue().alts ? doc.getMap("alts").get(id) : undefined;
   if (!(alt instanceof LoroMap)) throw Error("UnknownAlt");
   const versions = alt.get("versions");
   if (!(versions instanceof LoroList)) throw Error("InvalidInvariant: alternative versions");

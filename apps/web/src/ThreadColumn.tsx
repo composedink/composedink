@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
 import type { Alt } from "./editor/alternatives";
 import { selectionNow } from "./editor/selection";
@@ -53,6 +53,7 @@ function useNotice() {
 
 /** Selection comments: quote and base are captured on click, before typing is flushed. */
 export function CommentComposer({
+  trigger = 0,
   id,
   view,
   transport,
@@ -62,6 +63,7 @@ export function CommentComposer({
 }: Common & {
   hasSelection: boolean;
   onOpened: (thread: string) => void;
+  trigger?: number;
   /** Whether a comment is being written: the comment column makes room while it is. */
   onDraft?: (open: boolean) => void;
 }) {
@@ -72,18 +74,22 @@ export function CommentComposer({
   };
   const [text, setText] = useState("");
   const { shown, fail, clear } = useNotice();
+  const openDraft = () => {
+    if (!view || !transport) return;
+    const at = selectionNow(view, transport.doc);
+    if (at.from === at.to) return;
+    setDraft({ base: at.base, quote: view.state.sliceDoc(at.from, at.to) });
+    setText("");
+  };
+  useEffect(() => {
+    if (trigger) openDraft();
+  }, [trigger]);
   return (
     <div className="comment-composer">
       <button
         disabled={!hasSelection}
         title={hasSelection ? "Comment on the selected text" : "Select text to comment on it"}
-        onClick={() => {
-          if (!view || !transport) return;
-          const at = selectionNow(view, transport.doc);
-          if (at.from === at.to) return;
-          setDraft({ base: at.base, quote: view.state.sliceDoc(at.from, at.to) });
-          setText("");
-        }}
+        onClick={openDraft}
       >
         Comment
       </button>
@@ -315,6 +321,7 @@ export function ThreadColumn({
 
 /** Directed questions to the model; answers group by question, linking notes and rewrites. */
 export function FeedbackPanel({
+  trigger = 0,
   id,
   view,
   transport,
@@ -325,6 +332,7 @@ export function FeedbackPanel({
   onThread,
 }: Common & {
   kind: string;
+  trigger?: number;
   requests: FeedbackRequest[];
   threads: Thread[];
   alts: Alt[];
@@ -347,6 +355,9 @@ export function FeedbackPanel({
         clear();
       })
       .catch(fail);
+  useEffect(() => {
+    if (trigger) start();
+  }, [trigger]);
   const ask = (event: React.FormEvent) => {
     event.preventDefault();
     if (!transport || !questions || abort.current) return;

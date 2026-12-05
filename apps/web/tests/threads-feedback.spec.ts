@@ -171,7 +171,10 @@ try {
 
   // Offline comment from a selection, aligned with its highlight.
   await select(page, "beta");
-  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await page
+    .locator(".selection-bar")
+    .getByRole("button", { name: "Comment", exact: true })
+    .click();
   await page.getByRole("textbox", { name: "Comment text" }).fill("Why beta?");
   await page.getByRole("button", { name: "Post comment" }).click();
   await expect(column.locator(".thread")).toHaveCount(1);
@@ -292,7 +295,10 @@ try {
     "How easy was it to read, and what one thing would improve it?",
   );
   await page.getByRole("textbox", { name: "Question 1" }).fill("Is the opening clear?");
-  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await page
+    .getByRole("form", { name: "Feedback questions" })
+    .getByRole("button", { name: "Ask", exact: true })
+    .click();
   await expect(page.getByText("Waiting for the model…")).toBeVisible();
   await expect.poll(() => calls).toBe(1);
   // Typing continues while the model works.
@@ -333,7 +339,10 @@ try {
   // so, and late output is ignored.
   hold();
   await page.getByRole("button", { name: "Ask the model" }).click();
-  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await page
+    .getByRole("form", { name: "Feedback questions" })
+    .getByRole("button", { name: "Ask", exact: true })
+    .click();
   await expect.poll(() => calls).toBe(2);
   const late = new Promise<void>((r) => {
     completed = r;

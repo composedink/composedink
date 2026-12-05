@@ -1,0 +1,37 @@
+import { expect } from "@playwright/test";
+import { withStudio } from "./harness.ts";
+await withStudio("selection-bar", async ({ origin, page: open, cli, json, evidence }) => {
+  cli("new", "post", "selection");
+  const page = await open();
+  await page.goto(`${origin}/?doc=selection`);
+  const editor = page.locator(".cm-content");
+  await expect(editor).toBeVisible();
+  await editor.fill("A short sentence.");
+  await editor.press("ControlOrMeta+a");
+  const bar = page.getByRole("toolbar", { name: "Selection actions" });
+  await expect(bar).toBeVisible();
+  const bounds = await bar.boundingBox(),
+    line = await editor.locator(".cm-line").last().boundingBox();
+  expect(bounds!.y).toBeGreaterThanOrEqual(line!.y + line!.height - 5);
+  await editor.press("Tab");
+  await expect(bar.getByRole("button", { name: "Write an alternative" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await bar.getByRole("textbox", { name: "Alternative text" }).fill("A clearer sentence.");
+  await bar.getByRole("textbox", { name: "Alternative text" }).press("Enter");
+  await expect.poll(() => json("cat", "selection", "--json").alts[0]?.count).toBe(2);
+  expect(json("cat", "selection", "--json").text).toBe("A short sentence.");
+  await editor.focus();
+  await editor.press("ControlOrMeta+Enter");
+  await editor.press("ControlOrMeta+a");
+  await bar.getByRole("button", { name: "Dim", exact: true }).click();
+  await expect(editor.locator(".cm-dim")).toContainText("A short sentence.");
+  await bar.getByRole("button", { name: "Comment", exact: true }).click();
+  await page.getByRole("textbox", { name: "Comment text" }).fill("Does this work?");
+  await page.getByRole("button", { name: "Post comment", exact: true }).click();
+  await expect.poll(() => json("thread", "list", "selection").length).toBe(1);
+  await bar.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(page.getByRole("form", { name: "Feedback questions" })).toBeVisible();
+  evidence.actionsAtSelection = true;
+  evidence.keyboardAuthoring = true;
+  evidence.dimAndComment = true;
+});

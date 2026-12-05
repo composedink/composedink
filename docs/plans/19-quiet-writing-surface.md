@@ -12,7 +12,7 @@
 
 - [x] 1. Brackets replace alternative range underlines and gutter dots at every scope; original grey, changed purple.
 - [x] 2. Investigate and prove the glass slider against wrap, resize, scroll and remote changes; implement accessible flipping and Tab/Return authoring.
-- [ ] 3. Selection actions appear under the selection endpoint and remain keyboard accessible.
+- [x] 3. Selection actions appear under the selection endpoint and remain keyboard accessible.
 - [ ] 4. Replace header, aids and status bar with the waking 46px line, sequential Review, comments sheet and More; preserve settings writes, shared counts, one Notice and keyboard operations.
 - [ ] 5. Remove stash from web UI while preserving core, CLI, MCP and keep semantics.
 - [ ] Final gates, eight 1280×800 real-app screenshots, implementation report and open decisions.
@@ -54,3 +54,8 @@
 - Geometry evidence: actual document text changes on flip and the panel moves; Tab/Return grows the same stack without changing the sentence or stash; keep stashes the other three versions; narrowing 1280 to 480 expands a multi-line clear gap; a second browser edits inside that sentence and the current option updates; scrolling preserves the gap/text offset. Glass bounds never intersect the clear gap. Screenshots were inspected for single-line and wrapped ranges. These are real Loro/CodeMirror/browser paths, not a mock geometry fixture.
 - Verification: `vp check --fix` passed (256 files), web unit tests passed (6 files / 13 tests), web build passed (existing large-chunk warning). Full web e2e reached 14/15 passing; the last, strengthened slider spec initially failed because its native Home key placed the remote caret before the range. Corrected the test to place the DOM selection inside the live range, waited for CodeMirror's selection acknowledgement, and reran it successfully. The multi-sentence rewrite spec now verifies brackets and working flip keys with no slider, as required.
 - Open: paragraph/multi-sentence sliders remain off. Keep-and-ghost is retained solely through its shortcut. No paragraph slider or outline mode was introduced.
+
+### 2026-12-04 — Unit 3: selection actions
+
+- Added a CodeMirror tooltip toolbar below the selection head: Write an alternative, Suggest, Dim, Comment and Ask. The writing form uses the existing proposal operation; Suggest and Dim share the exact callbacks used by their shortcuts. Comment and Ask capture/open the existing composers. Escape returns to the document, and Tab from the editor reaches the first action.
+- Verification: check/type/lint passed (258 files), web unit tests passed (6 files / 13 tests), the new selection e2e passed endpoint placement, keyboard authoring, unchanged original prose, dim, comment creation and Ask opening; the full existing threads-feedback e2e passed offline open/reply/resolve, anchoring, detachment, reload, model answers, cancellation and zen.

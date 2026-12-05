@@ -1,3 +1,4 @@
+import { selectionBar } from "./editor/selection-bar";
 import { rewriteKeys, rewriteSelection } from "./editor/rewrite";
 import { lintFeedback, lintBase, type Measured } from "./editor/lint";
 import type { Diagnostic, LintSettings, LintSnapshot } from "@composedink/lint";
@@ -79,6 +80,8 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
   const [stash, setStash] = useState<{ id: string; text: string; reason?: string; at?: number }[]>(
     [],
   );
+  const [commentTrigger, setCommentTrigger] = useState(0);
+  const [askTrigger, setAskTrigger] = useState(0);
   const [composing, setComposing] = useState(false);
   const transport = useRef<EditorTransport | null>(null);
   const [currentAlt, setCurrentAlt] = useState<Alt | null>(null);
@@ -173,6 +176,48 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
     };
     const relayout = () => setLayout((n) => n + 1);
     window.addEventListener("resize", relayout);
+    const rewrite = (v: EditorView) => {
+      if (rewriteAbort.current) return;
+      const controller = new AbortController();
+      rewriteAbort.current = controller;
+      setRewriting(true);
+      clear("rewrite")();
+      const at = rewriteSelection(v, doc);
+      void connection
+        .operation(
+          "alt.rewrite",
+          { doc: id, at, count: 3, request: crypto.randomUUID() },
+          controller.signal,
+        )
+        .then(clear("rewrite"), (e) => {
+          if (!controller.signal.aborted) fail("rewrite")(e);
+        })
+        .finally(() => {
+          rewriteAbort.current = null;
+          setRewriting(false);
+        });
+    };
+    const toggleDim = (v: EditorView) => {
+      void captureSelection(v, connection)
+        .then((at) =>
+          connection.operation("ghost.set", {
+            doc: id,
+            at,
+            dim: !(() => {
+              let offset = 0,
+                marked = 0;
+              for (const p of doc.getText("mdx").toDelta()) {
+                const end = offset + (p.insert?.length ?? 0);
+                if (p.attributes?.dim)
+                  marked += Math.max(0, Math.min(end, at.to) - Math.max(offset, at.from));
+                offset = end;
+              }
+              return marked === at.to - at.from;
+            })(),
+          }),
+        )
+        .catch(fail("page"));
+    };
     const connection = new EditorTransport(
       doc,
       id,
@@ -184,48 +229,25 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
             lint.extension,
             frontmatterFold,
             zenKeys(toggleZen),
-            rewriteKeys((v) => {
-              if (rewriteAbort.current) return;
-              const controller = new AbortController();
-              rewriteAbort.current = controller;
-              setRewriting(true);
-              clear("rewrite")();
-              const at = rewriteSelection(v, doc);
-              void connection
-                .operation(
-                  "alt.rewrite",
-                  { doc: id, at, count: 3, request: crypto.randomUUID() },
-                  controller.signal,
-                )
-                .then(clear("rewrite"), (e) => {
-                  if (!controller.signal.aborted) fail("rewrite")(e);
-                })
-                .finally(() => {
-                  rewriteAbort.current = null;
-                  setRewriting(false);
+            rewriteKeys(rewrite),
+            dimControls(doc, toggleDim),
+            selectionBar(
+              (action, v) => {
+                if (action === "suggest") rewrite(v);
+                if (action === "dim") toggleDim(v);
+                if (action === "comment") setCommentTrigger((n) => n + 1);
+                if (action === "ask") setAskTrigger((n) => n + 1);
+              },
+              async (v, text) => {
+                const at = await captureSelection(v, connection);
+                return connection.operation("alt.propose", {
+                  doc: id,
+                  at,
+                  versions: [text],
+                  by: { kind: "human" },
                 });
-            }),
-            dimControls(doc, (v) => {
-              void captureSelection(v, connection)
-                .then((at) =>
-                  connection.operation("ghost.set", {
-                    doc: id,
-                    at,
-                    dim: !(() => {
-                      let offset = 0,
-                        marked = 0;
-                      for (const p of doc.getText("mdx").toDelta()) {
-                        const end = offset + (p.insert?.length ?? 0);
-                        if (p.attributes?.dim)
-                          marked += Math.max(0, Math.min(end, at.to) - Math.max(offset, at.from));
-                        offset = end;
-                      }
-                      return marked === at.to - at.from;
-                    })(),
-                  }),
-                )
-                .catch(fail("page"));
-            }),
+              },
+            ),
             alternativeWidget(
               (alt, action) => altOperation(connection, alt, action),
               (alt, text) =>
@@ -520,6 +542,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
               />
               <div className="writing-tools" hidden={zen}>
                 <FeedbackPanel
+                  trigger={askTrigger}
                   id={id}
                   view={editorView.current}
                   transport={transport.current}
@@ -562,6 +585,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
             <h2>Comments</h2>
             <section className="comments-aid" aria-label="Comments">
               <CommentComposer
+                trigger={commentTrigger}
                 id={id}
                 view={editorView.current}
                 transport={transport.current}

@@ -710,7 +710,24 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
         >
           <div className="sheet-heading">
             <h2 className="sr-only">Comments {threads.length || ""}</h2>
-            {threads.length > 0 && <ThreadFilterSelect filter={filter} onFilter={setFilter} />}
+            {threads.length > 0 && (
+              <ThreadFilterSelect
+                filter={filter}
+                onFilter={(next) => {
+                  setFilter(next);
+                  if (
+                    threads.some(
+                      (t) =>
+                        t.thread === active &&
+                        t.state !== "detached" &&
+                        next !== "all" &&
+                        t.state !== next,
+                    )
+                  )
+                    setActive(null);
+                }}
+              />
+            )}
             <button onClick={closeChrome}>Done</button>
           </div>
           <CommentComposer

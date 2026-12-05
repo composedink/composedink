@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { EditorView } from "@codemirror/view";
 import type { Alt } from "./editor/alternatives";
 import { selectionNow } from "./editor/selection";
@@ -142,6 +142,7 @@ function ThreadCard({
   onGo,
   reply,
   onReply,
+  onResolved,
 }: Omit<Common, "view"> & {
   thread: Thread;
   open: boolean;
@@ -150,8 +151,11 @@ function ThreadCard({
   onGo?: () => void;
   reply: string;
   onReply: (text: string) => void;
+  onResolved: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const startedOpen = useRef(thread.state === "open");
+  const [resolvedHere, setResolvedHere] = useState(false);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<{ action: "send" | "resolve"; notice: NoticeContent }>();
   const address = `Reply to ${authorName(thread.messages[0]?.by ?? { kind: "human" })}`;
@@ -169,9 +173,12 @@ function ThreadCard({
         onReply("");
         if (input.current?.getClientRects().length) input.current.focus();
       } else {
+        setResolvedHere(true);
         await transport.operation("thread.resolve", target);
+        onResolved();
       }
     } catch (error) {
+      if (action === "resolve") setResolvedHere(false);
       setFailure({ action, notice: describe(error) });
     } finally {
       setPending(false);
@@ -190,6 +197,11 @@ function ThreadCard({
           </p>
         );
       })}
+      {thread.state === "resolved" && (
+        <p className="muted" aria-live="polite">
+          {startedOpen.current && !resolvedHere ? "Resolved elsewhere." : "Resolved."}
+        </p>
+      )}
       <form
         className="reply-input"
         onSubmit={(event) => {
@@ -254,16 +266,22 @@ export function ThreadColumn({
   requests: FeedbackRequest[];
   filter: ThreadFilter;
   active: string | null;
-  onActive: (thread: string) => void;
+  onActive: Dispatch<SetStateAction<string | null>>;
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const pinned =
+    open && filter === "open"
+      ? threads.find((t) => t.thread === active && t.state === "resolved")
+      : undefined;
   const candidates = [
     ...shownThreads(threads, filter),
+    ...(pinned ? [pinned] : []),
     ...threads.filter((t) => t.state === "detached"),
   ];
   const current = candidates.find((t) => t.thread === active) ?? candidates[0];
   useEffect(() => {
     if (open && current && current.thread !== active) onActive(current.thread);
+    else if (!open && active && active !== current?.thread) onActive(null);
   }, [open, current?.thread, active]);
   const index = current ? candidates.indexOf(current) : 0;
   const questions = new Map(requests.flatMap((r) => r.questions.map((q) => [q.id, q.text])));
@@ -312,6 +330,9 @@ export function ThreadColumn({
               : ""
           }
           onGo={current.from === null ? undefined : () => go(current)}
+          onResolved={() => {
+            if (filter === "open") onActive((id) => (id === current.thread ? null : id));
+          }}
         />
       ) : (
         <p className="muted">No comments to show.</p>

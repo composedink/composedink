@@ -435,6 +435,26 @@ try {
   await expect(page.locator(`.cm-thread[data-thread="${quiet}"]`)).toHaveCount(1);
   evidence.zen = true;
 
+  await reply.fill("This reply belongs to the current thread.");
+  cli("thread", "resolve", "talk", quiet);
+  const resolved = column.locator(`.thread[data-thread="${quiet}"]`);
+  await expect(resolved).toHaveAttribute("data-state", "resolved");
+  await expect(resolved).toContainText("Resolved elsewhere");
+  await expect(resolved.getByRole("textbox", { name: "Reply" })).toBeFocused();
+  await expect(reply).toHaveValue("This reply belongs to the current thread.");
+  await reply.press("Enter");
+  await expect
+    .poll(
+      () =>
+        threads()
+          .find((t) => t.thread === quiet)
+          ?.messages.at(-1)?.text,
+    )
+    .toBe("This reply belongs to the current thread.");
+  await navigation.getByRole("button", { name: "Next comment" }).click();
+  await expect(resolved).toHaveCount(0);
+  evidence.remoteResolveKeepsDraftWithThread = true;
+
   await page.screenshot({ path: join(root, "test-results/plan-15-threads.png"), fullPage: true });
   await writeFile(
     join(root, "test-results/plan-15-threads.json"),

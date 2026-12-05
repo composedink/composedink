@@ -2,7 +2,7 @@
 
 **Depends on:** 18. Paths are composedink-relative.
 
-**Goal:** the page stands alone while typing; alternatives have corner brackets and a frosted vertical slider; selection actions sit at the selection; a single waking line owns review, comments and access to the existing panels. Presentation only: no model containers or operation contracts change. The approved interactive proposal is the visual specification; writing-process.md and composed.md retain the domain contracts.
+**Goal:** the page stands alone while typing; alternatives have corner brackets and a frosted vertical slider; selection actions sit at the selection; a single waking line owns review, comments and access to the existing panels. Presentation, plus one additive operation: `alt.add` and its storage (append records in `altAppends`, used flags in `altAppendsUsed`, an optional `key` on a version). No existing operation contract changes, and documents without appended versions keep their stored shape. The approved interactive proposal is the visual specification; writing-process.md and composed.md retain the domain contracts.
 
 **Files:** `.gitignore`, `apps/web/src/{PostEditor,ThreadColumn,Settings}.tsx`, `src/editor/{alternatives,alternative-widget,selection-bar}.ts`, `src/style.css`, affected `apps/web/tests/*.spec.ts`, `apps/web/package.json`, desktop selectors if required, this plan and the index.
 
@@ -134,3 +134,5 @@
 - A replica probe observed a copy in the prose and an inactive version when two flips raced, and a copy in the prose and the stash when a flip to the append raced with Keep and stash. Each operation writes its own copy. An orphan read performs no write.
 
 - The ordered gates passed formatting, lint and types for 261 files, all 9 recursive tasks with 198 core tests, all 17 web e2e specifications, web build, all 3 desktop package tasks and both desktop smoke checks. No sync retry was needed. Web build retained its chunk-size warning. Logs are in `tmp/quiet-gates/` with the `wave3-` prefix.
+
+- A third review of the storage at `fc8f340` found no lost text. Two follow-ups landed in `c6e6abc`: the repair path marks folded appends used so a repaired alternative stashes each once, and a failed `alt.add` no longer creates the `alts` root. Known and accepted: once any flip folds an append into its alternative, undo of that `alt.add` is refused; a build at `e573f20` that rewrites such a document drops the keys, so this build presents those appends twice. The ordered gates passed on `c6e6abc` with 200 core tests, 17 of 17 web e2e specifications, web build, 3 of 3 desktop package tasks and both desktop smoke checks; the server image built and answered `/healthz`. Logs are in `tmp/ship-gates/`.

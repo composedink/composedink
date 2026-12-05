@@ -7,6 +7,15 @@ await withStudio(
     cli("new", "post", "flip");
     const page = await open(1280);
     await page.setViewportSize({ width: 1280, height: 800 });
+    let acceptAppend: (() => void) | undefined;
+    await page.routeWebSocket(/\?token=/, (socket) => {
+      const studio = socket.connectToServer();
+      socket.onMessage((message) => {
+        if (JSON.parse(String(message)).name === "alt.add" && !acceptAppend)
+          acceptAppend = () => studio.send(message);
+        else studio.send(message);
+      });
+    });
     await page.goto(`${origin}/?doc=flip`);
     const editor = page.locator(".cm-content");
     await expect(editor.locator(".cm-settings-fold")).toHaveCount(1);
@@ -68,6 +77,11 @@ await withStudio(
     await expect(slot).toBeFocused();
     await slot.fill("A fourth version of our homepage.");
     await slot.press("Enter");
+    await expect.poll(() => !!acceptAppend).toBe(true);
+    const inFlight = await slot.evaluate((element: HTMLInputElement) => element.readOnly);
+    await page.keyboard.type("X");
+    const submitted = await slot.inputValue();
+    acceptAppend?.();
     await expect(slider.getByRole("option")).toHaveCount(4);
     await expect(editor).toContainText("Meet the homepage: a Nokia 3310.");
     await expect.poll(() => json("stash", "list", "flip").length).toBe(0);
@@ -192,6 +206,23 @@ await withStudio(
     await expect(slider).toHaveAttribute("data-alt", owner);
     await expect(ownedSlot).toBeFocused();
     await expect(ownedSlot).toHaveValue("This draft belongs to the first stack.");
+    const currentRow = await slider.getByRole("option", { selected: true }).boundingBox();
+    await page.mouse.click(currentRow!.x + 16, currentRow!.y + currentRow!.height / 2);
+    await expect(ownedSlot).toBeHidden();
+    await expect(editor).toBeFocused();
+    await editor.press("ArrowRight");
+    const beforeTyping = json("cat", "flip", "--json").text as string;
+    await page.keyboard.type("X");
+    await expect
+      .poll(() => (json("cat", "flip", "--json").text as string).replace("X", ""))
+      .toBe(beforeTyping);
+    expect(json("cat", "flip", "--json").text).not.toBe(beforeTyping);
+    await editor.press("ControlOrMeta+z");
+    await expect.poll(() => json("cat", "flip", "--json").text).toBe(beforeTyping);
+    await editor.press("ArrowRight");
+    await editor.press("Tab");
+    await expect(ownedSlot).toHaveValue("This draft belongs to the first stack.");
+    await expect(ownedSlot).toBeFocused();
     await ownedSlot.press("Escape");
     await editor.press("ArrowRight");
     await expect(slider).toHaveAttribute("data-alt", owner);
@@ -236,5 +267,9 @@ await withStudio(
     await expect(ownedSlot).toBeFocused();
     await expect(ownedSlot).toHaveValue("");
     evidence.remoteKeepReleasesAuthoring = true;
+    expect({ inFlight, submitted }).toEqual({
+      inFlight: true,
+      submitted: "A fourth version of our homepage.",
+    });
   },
 );

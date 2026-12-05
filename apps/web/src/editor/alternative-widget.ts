@@ -53,6 +53,7 @@ export function alternativeWidget(
         ...value,
         alts,
         hover: tr.selection ? null : value.hover,
+        writing: tr.selection ? null : value.writing,
         dismissed: tr.selection ? false : value.dismissed,
       };
       for (const e of tr.effects) {
@@ -116,9 +117,20 @@ export function alternativeWidget(
     const announce = document.createElement("span");
     announce.className = "sr-only";
     announce.setAttribute("aria-live", "polite");
-    dom.append(announce);
+    const rows = document.createElement("div");
+    input.hidden = true;
+    dom.append(position, announce, rows, input);
     view.dom.append(dom);
     let shown: Alt | undefined;
+    let slot: string | null = null;
+    const drafts = new Map<string, string>();
+    const closeSlot = () => {
+      if (view.state.field(field).writing) view.dispatch({ effects: writing.of(false) });
+    };
+    view.contentDOM.addEventListener("focusin", closeSlot);
+    input.addEventListener("input", () => {
+      if (slot) drafts.set(slot, input.value);
+    });
     let signature = "";
     let busy = false;
     const report = (error: unknown) => fail(error);
@@ -132,24 +144,25 @@ export function alternativeWidget(
         });
     };
     input.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.isComposing) {
         event.preventDefault();
-        input.value = "";
-        view.dispatch({ effects: writing.of(false) });
-        view.focus();
+        if (slot) drafts.delete(slot);
+        closeSlot();
       }
-      if (event.key !== "Enter" || !input.value.trim() || !shown || busy || event.isComposing)
+      if (event.key !== "Enter" || !input.value.trim() || !slot || busy || event.isComposing)
         return;
       event.preventDefault();
+      const id = slot;
       busy = true;
-      void add(shown.id, input.value)
+      input.readOnly = true;
+      void add(id, input.value)
         .then(() => {
-          input.value = "";
-          view.dispatch({ effects: writing.of(false) });
-          view.focus();
+          drafts.delete(id);
+          if (view.state.field(field).writing === id) closeSlot();
         }, report)
         .finally(() => {
           busy = false;
+          input.readOnly = false;
         });
     });
     dom.addEventListener("keydown", (event) => {
@@ -207,9 +220,14 @@ export function alternativeWidget(
           };
         },
         write(layout) {
-          if (!view.state.field(field).writing) {
-            input.value = "";
-            if (document.activeElement === input) view.focus();
+          const authoring = layout?.writing ? layout.alt.id : null;
+          const opening = !!authoring && slot !== authoring;
+          if (authoring !== slot) {
+            const focused = view.dom.ownerDocument.activeElement === input;
+            slot = authoring;
+            input.value = slot ? (drafts.get(slot) ?? "") : "";
+            input.hidden = !slot;
+            if (!slot && focused && !view.state.field(field).writing) view.focus();
           }
           if (!layout) {
             if (!dom.hidden) onCurrent(null, false);
@@ -236,7 +254,6 @@ export function alternativeWidget(
                 : undefined;
             shown = alt;
             signature = key;
-            dom.replaceChildren(position, announce);
             dom.dataset.alt = alt.id;
             const before = document.createElement("div"),
               after = document.createElement("div"),
@@ -264,11 +281,8 @@ export function alternativeWidget(
             });
             before.style.height = `${alt.active * lh}px`;
             after.style.top = `${alt.active * lh + gap}px`;
-            dom.append(before, now, after, list);
-            if (layout.writing) {
-              input.style.height = `${lh}px`;
-              dom.append(input);
-            }
+            rows.replaceChildren(before, now, after, list);
+            if (layout.writing) input.style.height = `${lh}px`;
             now.style.top = `${alt.active * lh}px`;
             if (
               previous?.id === alt.id &&
@@ -289,8 +303,7 @@ export function alternativeWidget(
             position.textContent = `${alt.active + 1} / ${alt.count}`;
             announce.textContent = `Version ${alt.active + 1} of ${alt.count}: ${layout.text}`;
             onCurrent(alt, layout.writing);
-            if (layout.writing && (focused === view.contentDOM || focused === input)) input.focus();
-            else if (focusIndex !== undefined)
+            if (focusIndex !== undefined)
               dom.querySelector<HTMLElement>(`[data-version="${focusIndex}"]`)?.focus();
           }
           dom.hidden = false;
@@ -301,7 +314,7 @@ export function alternativeWidget(
             font: layout.font,
             lineHeight: `${lh}px`,
           });
-          if (layout.writing && document.activeElement === view.contentDOM) input.focus();
+          if (opening && view.hasFocus) input.focus();
         },
       });
     }
@@ -310,8 +323,13 @@ export function alternativeWidget(
     window.addEventListener("scroll", measure, true);
     measure();
     return {
-      update: measure,
+      update() {
+        for (const id of drafts.keys())
+          if (!view.state.field(field).alts.some((alt) => alt.id === id)) drafts.delete(id);
+        measure();
+      },
       destroy() {
+        view.contentDOM.removeEventListener("focusin", closeSlot);
         resize.disconnect();
         window.removeEventListener("scroll", measure, true);
         clearTimeout(leave);

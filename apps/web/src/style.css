@@ -586,7 +586,8 @@ dialog.new-post h2 {
     0 2px 6px rgb(37 51 46 / 10%);
   isolation: isolate;
 }
-.alt-slider[hidden] {
+.alt-slider[hidden],
+.alt-slider .version-slot[hidden] {
   display: none;
 }
 .slider-glass {

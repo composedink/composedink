@@ -1420,32 +1420,43 @@ kbd {
   min-width: 0;
   overflow-x: auto;
 }
-.reply-line {
-  display: flex;
-  width: 100%;
-  min-width: 0;
+.comments-sheet .reply-input {
+  margin-top: 12px;
 }
-.reply-line form,
-.thread-controls,
-.reply-input,
-.comment-input {
+.comments-sheet .reply-input input,
+.comments-sheet .comment-input input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 10px;
+  font: 16px/1.4 var(--prose);
+}
+.comments-sheet .thread-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
-  flex: 1;
-  margin: 0;
+  gap: 16px;
+  margin-top: 12px;
 }
-.reply-line input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
+.comments-sheet .thread-actions .primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.comments-sheet .primary kbd {
+  color: inherit;
   background: transparent;
-  font: 17px/1.4 var(--prose);
+  border-color: currentColor;
 }
-.reply-line .thread-actions {
-  display: flex;
-  margin: 0;
+.comments-sheet .thread-failure {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+}
+.comments-sheet .thread-failure-send {
+  margin-left: auto;
+}
+.writing-line button.on {
+  color: var(--ink);
+  background: var(--green-wash);
 }
 .comments-sheet .thread-column {
   width: auto;
@@ -1527,9 +1538,11 @@ kbd {
 
 .comments-sheet {
   font: 13px/1.4 var(--chrome);
-  padding: 18px 24px 16px;
+  width: min(754px, calc(100vw - 32px));
+  padding: 16px 22px;
   background: var(--surface);
   border-radius: 8px 8px 0 0;
+  box-shadow: 0 -12px 30px -16px rgb(37 51 46 / 25%);
 }
 .comments-sheet .sheet-heading {
   margin-bottom: 8px;

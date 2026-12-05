@@ -95,7 +95,6 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
   );
   const closeSurface = () => setSurface("rest");
   const surfaceNow = useRef(surface);
-  const [replyLine, setReplyLine] = useState<HTMLDivElement | null>(null);
   const [selectionWords, setSelectionWords] = useState(0);
   const [settingFields, setSettingFields] = useState<Field[]>(["title"]);
   const [inspection, setInspection] = useState<Inspection>();
@@ -140,14 +139,11 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
       const sheet = chrome.main.current?.querySelector<HTMLElement>(
         `section[aria-label="${labels[surface]}"]`,
       );
+      if (sheet?.contains(document.activeElement)) return;
       const target =
-        (surface === "comments"
-          ? chrome.main.current?.querySelector<HTMLElement>(".reply-line input")
-          : null) ??
         sheet?.querySelector<HTMLElement>(
           "input:not(:disabled),textarea:not(:disabled),select:not(:disabled)",
-        ) ??
-        sheet?.querySelector<HTMLElement>("button");
+        ) ?? sheet?.querySelector<HTMLElement>("button");
       target?.focus();
     });
     return () => cancelAnimationFrame(frame);
@@ -583,9 +579,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
   };
   const contextualAlt = currentAlt && !chrome.typing && !zen ? currentAlt : null;
   const showSummary =
-    surface !== "comments" &&
-    surface !== "review" &&
-    !(surface === "rest" && (contextualAlt || hasSelection));
+    surface !== "review" && !(surface === "rest" && (contextualAlt || hasSelection));
   return (
     <main
       ref={chrome.main}
@@ -598,7 +592,21 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
       }
       data-typing={chrome.typing}
       onFocusCapture={chrome.onFocusCapture}
-      onKeyDownCapture={chrome.onKeyDownCapture}
+      onKeyDownCapture={(event) => {
+        if (
+          event.key === "Escape" &&
+          !event.nativeEvent.isComposing &&
+          event.target instanceof Element &&
+          event.target.closest(".comments-sheet")
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeSurface();
+          editorView.current?.focus();
+          return;
+        }
+        chrome.onKeyDownCapture(event);
+      }}
       onBeforeInputCapture={chrome.onBeforeInputCapture}
     >
       <h1 className="sr-only" title={id}>
@@ -685,6 +693,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
           />
         </section>
         <section
+          id="comment-sheet"
           className="surface-sheet comments-sheet"
           aria-label="Comment sheet"
           hidden={surface !== "comments"}
@@ -702,7 +711,6 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
             hasSelection={hasSelection}
             onOpened={setActive}
             onDraft={setComposing}
-            replyLine={replyLine}
           />
           {!composing && (
             <ThreadColumn
@@ -715,7 +723,6 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
               active={active}
               onActive={setActive}
               open={surface === "comments"}
-              replyLine={replyLine}
             />
           )}
         </section>
@@ -924,9 +931,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
           <p role="status" className={showSummary ? undefined : "sr-only"}>
             {status}
           </p>
-          {surface === "comments" ? (
-            <div className="reply-line" ref={setReplyLine} />
-          ) : surface === "review" ? (
+          {surface === "review" ? (
             <ReviewLine
               diagnostics={diagnostics}
               text={source}
@@ -1017,7 +1022,12 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
             <>
               <span className="line-space" />
               <button onClick={() => selectSurface("review")}>Review</button>
-              <button onClick={() => selectSurface("comments")}>
+              <button
+                className={surface === "comments" ? "on" : undefined}
+                aria-expanded={surface === "comments"}
+                aria-controls="comment-sheet"
+                onClick={() => selectSurface(surface === "comments" ? "rest" : "comments")}
+              >
                 Comments{" "}
                 {threads.length > 0 && (
                   <b>{threads.filter((t) => t.state !== "resolved").length}</b>

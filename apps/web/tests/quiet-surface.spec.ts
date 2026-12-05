@@ -50,31 +50,41 @@ await withStudio("quiet-surface", async ({ origin, page: open, cli, json, eviden
     .getByRole("toolbar", { name: "Selection actions" })
     .getByRole("button", { name: "Comment", exact: true })
     .click();
-  const comment = line.getByRole("textbox", { name: "Comment text" });
+  const sheet = page.getByRole("region", { name: "Comment sheet" });
+  const comment = sheet.getByRole("textbox", { name: "Comment text" });
   await comment.fill("Can we make this clearer?");
   await comment.press("Enter");
-  await expect(page.getByRole("region", { name: "Comment sheet" })).toContainText(
-    "Can we make this clearer?",
+  await expect(sheet).toContainText("Can we make this clearer?");
+  const reply = sheet.getByRole("textbox", { name: "Reply", exact: true });
+  await expect(reply).toBeFocused();
+  await expect(line.getByRole("button", { name: /^Comments/ })).toHaveAttribute(
+    "aria-expanded",
+    "true",
   );
-  const reply = line.getByRole("textbox", { name: "Reply", exact: true });
+  for (const action of ["Review", "Share", "More"])
+    await expect(line.getByRole("button", { name: action, exact: true })).toBeVisible();
+  await expect(line.getByRole("textbox")).toHaveCount(0);
   await reply.fill("Yes, I will.");
-  await reply.press("Enter");
-  await expect(page.getByRole("region", { name: "Comment sheet" })).toContainText("Yes, I will.");
-  await page
-    .getByRole("region", { name: "Comment sheet" })
-    .getByRole("button", { name: "Done", exact: true })
-    .click();
+  await sheet.getByRole("button", { name: "Send" }).click();
+  await expect(sheet).toContainText("Yes, I will.");
+  await expect(reply).toBeFocused();
+  await reply.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(editor).toBeFocused();
   await expect(page.locator(".cm-thread-active")).toHaveCount(0);
   await openComments(page);
+  await expect(reply).toBeFocused();
   await expect(page.locator(".cm-thread-active")).toHaveCount(1);
-  await line.getByRole("button", { name: "Resolve", exact: true }).click();
+  await sheet.getByRole("button", { name: "Go to text" }).click();
+  await expect(editor).toBeFocused();
+  await expect
+    .poll(() => page.evaluate(() => getSelection()?.toString()))
+    .toBe("That is really very short.");
+  await sheet.getByRole("button", { name: "Resolve", exact: true }).click();
   await expect.poll(() => json("thread", "list", "quiet")[0]?.state).toBe("resolved");
-  await page
-    .getByRole("region", { name: "Comment sheet" })
-    .getByRole("button", { name: "Done", exact: true })
-    .click();
+  await sheet.getByRole("button", { name: "Done", exact: true }).click();
   await expect(page.locator(".cm-thread-active")).toHaveCount(0);
-  evidence.commentsRiseAndReplyInLine = true;
+  evidence.commentSheetOwnsReplyAndActions = true;
   await openMore(page);
   await page.locator(".zen-toggle").click();
   await editor.focus();

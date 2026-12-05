@@ -1,4 +1,3 @@
-import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
 import type { Alt } from "./editor/alternatives";
@@ -54,13 +53,11 @@ export function CommentComposer({
   hasSelection,
   onOpened,
   onDraft,
-  replyLine,
 }: Common & {
   trigger?: number;
   hasSelection: boolean;
   onOpened: (thread: string) => void;
   onDraft?: (open: boolean) => void;
-  replyLine?: HTMLElement | null;
 }) {
   const [draft, setDraftState] = useState<{ base: string; quote: string }>();
   const [text, setText] = useState("");
@@ -129,7 +126,7 @@ export function CommentComposer({
         </button>
       )}
       {draft && <blockquote>{draft.quote}</blockquote>}
-      {replyLine && composer ? createPortal(composer, replyLine) : composer}
+      {composer}
       {shown}
     </div>
   );
@@ -139,87 +136,49 @@ function ThreadCard({
   id,
   thread,
   transport,
-  active,
+  open,
   question,
   quote,
-  onActivate,
   onGo,
-  style,
-  replyLine,
   reply,
-  onReply: setReply,
+  onReply,
 }: Omit<Common, "view"> & {
   thread: Thread;
-  active: boolean;
+  open: boolean;
   question?: string;
   quote: string;
-  onActivate: () => void;
   onGo?: () => void;
-  style?: React.CSSProperties;
-  replyLine?: HTMLElement | null;
   reply: string;
   onReply: (text: string) => void;
 }) {
-  const { shown, fail, clear } = useNotice();
+  const input = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<{ action: "send" | "resolve"; notice: NoticeContent }>();
+  const address = `Reply to ${authorName(thread.messages[0]?.by ?? { kind: "human" })}`;
   useEffect(() => {
-    replyLine?.querySelector<HTMLInputElement>("input")?.focus();
-  }, [replyLine, thread.thread]);
-  const controls = (
-    <div className="thread-controls">
-      <form
-        className="reply-input"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!transport || !reply.trim()) return;
-          void transport
-            .operation("thread.reply", { id, thread: thread.thread, text: reply })
-            .then(() => {
-              setReply("");
-              clear();
-            })
-            .catch(fail);
-        }}
-      >
-        <label htmlFor={`reply-${thread.thread}`}>
-          Reply to {authorName(thread.messages[0]?.by ?? { kind: "human" })}
-        </label>
-        <input
-          id={`reply-${thread.thread}`}
-          aria-label="Reply"
-          value={reply}
-          placeholder="Reply"
-          onChange={(e) => setReply(e.target.value)}
-        />
-      </form>
-      <div className="thread-actions">
-        {onGo && (
-          <button type="button" onClick={onGo}>
-            Go to text
-          </button>
-        )}
-        {thread.state === "open" && (
-          <button
-            type="button"
-            onClick={() =>
-              void transport
-                ?.operation("thread.resolve", { id, thread: thread.thread })
-                .then(clear, fail)
-            }
-          >
-            Resolve
-          </button>
-        )}
-      </div>
-    </div>
-  );
+    if (open) input.current?.focus();
+  }, [open]);
+  const perform = async (action: "send" | "resolve") => {
+    if (!transport || pending || (action === "send" && !reply.trim())) return;
+    setPending(true);
+    setFailure(undefined);
+    try {
+      const target = { id, thread: thread.thread };
+      if (action === "send") {
+        await transport.operation("thread.reply", { ...target, text: reply });
+        onReply("");
+        if (input.current?.getClientRects().length) input.current.focus();
+      } else {
+        await transport.operation("thread.resolve", target);
+      }
+    } catch (error) {
+      setFailure({ action, notice: describe(error) });
+    } finally {
+      setPending(false);
+    }
+  };
   return (
-    <article
-      className={active ? "thread active" : "thread"}
-      data-thread={thread.thread}
-      data-state={thread.state}
-      style={style}
-      onClick={onActivate}
-    >
+    <article className="thread active" data-thread={thread.thread} data-state={thread.state}>
       {question && <p className="thread-question">Q: {question}</p>}
       {quote && <blockquote className="sr-only">{quote}</blockquote>}
       {thread.messages.map((m, i) => {
@@ -231,14 +190,56 @@ function ThreadCard({
           </p>
         );
       })}
-      {replyLine ? createPortal(controls, replyLine) : controls}
-      {shown}
+      <form
+        className="reply-input"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void perform("send");
+        }}
+      >
+        <input
+          ref={input}
+          aria-label="Reply"
+          value={reply}
+          placeholder={address}
+          readOnly={pending}
+          onChange={(event) => onReply(event.target.value)}
+        />
+        <div className="thread-actions">
+          {thread.state === "open" && (
+            <button
+              className="link"
+              type="button"
+              disabled={pending}
+              onClick={() => void perform("resolve")}
+            >
+              Resolve
+            </button>
+          )}
+          {onGo && (
+            <button className="link" type="button" onClick={onGo}>
+              Go to text
+            </button>
+          )}
+          <span className="line-space" />
+          <button className="primary" type="submit" disabled={pending || !reply.trim()}>
+            Send <kbd aria-hidden="true">↵</kbd>
+          </button>
+        </div>
+        {failure && (
+          <Notice
+            className={`thread-failure thread-failure-${failure.action}`}
+            notice={failure.notice}
+            onDismiss={() => setFailure(undefined)}
+          />
+        )}
+      </form>
     </article>
   );
 }
 
 /**
- * One conversation at a time in the sheet, with replies rendered into the bottom line.
+ * One conversation at a time in the sheet, including its reply form.
  * Detached conversations remain reachable through the same navigation.
  */
 export function ThreadColumn({
@@ -250,7 +251,6 @@ export function ThreadColumn({
   filter,
   active,
   onActive,
-  replyLine,
   open,
 }: Common & {
   open: boolean;
@@ -259,7 +259,6 @@ export function ThreadColumn({
   filter: ThreadFilter;
   active: string | null;
   onActive: (thread: string) => void;
-  replyLine?: HTMLElement | null;
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const candidates = [
@@ -307,8 +306,7 @@ export function ThreadColumn({
           id={id}
           thread={current}
           transport={transport}
-          active={true}
-          replyLine={replyLine}
+          open={open}
           question={
             current.question ? (questions.get(current.question) ?? current.question) : undefined
           }
@@ -317,7 +315,6 @@ export function ThreadColumn({
               ? view.state.sliceDoc(current.from, Math.min(current.to, current.from + 120))
               : ""
           }
-          onActivate={() => onActive(current.thread)}
           onGo={current.from === null ? undefined : () => go(current)}
         />
       ) : (

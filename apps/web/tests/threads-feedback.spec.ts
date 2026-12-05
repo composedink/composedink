@@ -163,10 +163,27 @@ try {
   await expect.poll(() => output, { timeout: 30000 }).toContain('"ready":true');
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   page.on("pageerror", (e) => console.error("PAGE", e));
+  const rejected = new Map([
+    ["thread.reply", "The reply could not be sent."],
+    ["thread.resolve", "The thread could not be resolved."],
+  ]);
+  await page.routeWebSocket(/\?token=/, (socket) => {
+    const studio = socket.connectToServer();
+    socket.onMessage((message) => {
+      const { name, request } = JSON.parse(String(message));
+      const error = rejected.get(name);
+      if (error) {
+        rejected.delete(name);
+        socket.send(JSON.stringify({ request, error }));
+      } else studio.send(message);
+    });
+  });
   await page.goto(`http://127.0.0.1:${env.COMPOSED_PORT}/?doc=talk`);
   const editor = page.locator(".cm-content");
   const status = page.getByRole("status");
-  const column = page.locator(".comments-sheet .thread-column");
+  const sheet = page.getByRole("region", { name: "Comment sheet" });
+  const column = sheet.locator(".thread-column");
+  const navigation = sheet.getByRole("navigation", { name: "Comment navigation" });
   await expect(editor).toContainText("Alpha beta gamma.");
 
   // Offline comment from a selection, aligned with its highlight.
@@ -175,19 +192,23 @@ try {
     .locator(".selection-bar")
     .getByRole("button", { name: "Comment", exact: true })
     .click();
-  await page.getByRole("textbox", { name: "Comment text" }).fill("Why beta?");
-  await page.getByRole("button", { name: "Post comment" }).click();
+  await sheet.getByRole("textbox", { name: "Comment text" }).fill("Why beta?");
+  await sheet.getByRole("button", { name: "Post comment" }).click();
   await expect(column.locator(".thread")).toHaveCount(1);
   const beta = (await column.locator(".thread").getAttribute("data-thread"))!;
   await expect(page.locator(`.cm-thread[data-thread="${beta}"]`)).toHaveText("beta");
   await expect.poll(() => offset(page, beta)).toBeLessThanOrEqual(4);
   expect(await offset(page, beta)).toBeGreaterThanOrEqual(-4);
   // Reply through the op; attribution is the studio's human.
-  await page
-    .locator(".writing-line")
-    .getByRole("textbox", { name: "Reply", exact: true })
-    .fill("Because.");
-  await page.keyboard.press("Enter");
+  const reply = sheet.getByRole("textbox", { name: "Reply", exact: true });
+  await reply.fill("Because.");
+  await reply.press("Enter");
+  const notice = sheet.getByRole("alert");
+  await expect(notice).toHaveText(/The reply could not be sent/);
+  await expect(page.getByRole("alert")).toHaveCount(1);
+  await expect(reply).toHaveValue("Because.");
+  await reply.press("Enter");
+  await expect(notice).toHaveCount(0);
   await expect(column.locator(`[data-thread="${beta}"]`)).toContainText("Because.");
   expect(threads()[0].messages.map((m) => [m.by, m.text])).toEqual([
     [{ kind: "human" }, "Why beta?"],
@@ -206,24 +227,22 @@ try {
     "--text",
     "And gamma?",
   ).thread;
+  await expect(navigation).toContainText("of 2");
   await showThread(page, gamma);
   await expect(column.locator(".thread")).toHaveCount(1);
   await expect(column.locator(`[data-thread="${gamma}"]`)).toContainText("And gamma?");
   await showThread(page, beta);
   await expect(column.locator(`[data-thread="${beta}"]`)).toContainText("Because.");
-  const replyLine = page
-    .locator(".writing-line")
-    .getByRole("textbox", { name: "Reply", exact: true });
   await showThread(page, gamma);
-  await replyLine.fill("Gamma draft");
+  await reply.fill("Gamma draft");
   await showThread(page, beta);
-  await expect(replyLine).toHaveValue("");
-  await replyLine.fill("Beta draft");
+  await expect(reply).toHaveValue("");
+  await reply.fill("Beta draft");
   await showThread(page, gamma);
-  await expect(replyLine).toHaveValue("Gamma draft");
+  await expect(reply).toHaveValue("Gamma draft");
   await showThread(page, beta);
-  await expect(replyLine).toHaveValue("Beta draft");
-  await replyLine.fill("");
+  await expect(reply).toHaveValue("Beta draft");
+  await reply.fill("");
   evidence.replyDraftsStayWithTheirThread = true;
   evidence.oneConversationAtATime = true;
 
@@ -239,7 +258,7 @@ try {
     "--text",
     "Far down.",
   ).thread;
-  // The card is placed from CodeMirror's height map even before its line is rendered.
+  await expect(navigation).toContainText("of 3");
   await showThread(page, far);
   await expect.poll(() => offset(page, far)).toBe(0);
   await page.mouse.wheel(0, -400);
@@ -266,7 +285,16 @@ try {
   evidence.editMovement = true;
 
   // Resolve is a state change behind the list filter.
-  await page.locator(".writing-line").getByRole("button", { name: "Resolve", exact: true }).click();
+  const resolveThread = sheet.getByRole("button", { name: "Resolve", exact: true });
+  await resolveThread.click();
+  await expect(notice).toHaveText(/The thread could not be resolved/);
+  await expect(page.getByRole("alert")).toHaveCount(1);
+  await expect(column.locator(`.thread[data-thread="${beta}"]`)).toHaveAttribute(
+    "data-state",
+    "open",
+  );
+  await resolveThread.click();
+  await expect(notice).toHaveCount(0);
   await expect(column.locator(`.thread[data-thread="${beta}"]`)).toHaveCount(0);
   await expect(page.locator(`.cm-thread[data-thread="${beta}"]`)).toHaveCount(0);
   await expect(page.locator(`.cm-thread-active[data-thread="${gamma}"]`)).toHaveText("gamma");

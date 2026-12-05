@@ -1,3 +1,4 @@
+import { openMore } from "./harness.ts";
 import { chromium, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, writeFile, rm, mkdir, readFile } from "node:fs/promises";
@@ -87,7 +88,7 @@ try {
     );
   await page.goto(`http://127.0.0.1:${env.COMPOSED_PORT}/?doc=memo-doc`);
   const editor = page.locator(".cm-content");
-  const feedback = page.getByRole("region", { name: "Writing feedback" });
+  const feedback = page.locator(".feedback-list");
   const status = page.getByRole("status");
   // Template and frontmatter defaults applied once at creation.
   // The settings block is folded; the title field shows its title (plan 18).
@@ -120,18 +121,16 @@ try {
   );
   // Zen: decorations, gutter notes and the feedback/alternatives/stash panels hide; word count
   // and save state stay.
+  await openMore(page);
   await page.getByRole("button", { name: "Zen", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Zen", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(page.locator(".zen-toggle")).toHaveAttribute("aria-pressed", "true");
   await expect(feedback).toBeHidden();
   await expect(page.getByRole("heading", { name: "Alternatives" })).toBeHidden();
   await expect(page.getByRole("button", { name: "Stash selection" })).toBeHidden();
   await expect(page.locator(".cm-soft-marker")).toHaveCount(0);
   await expect(page.getByTestId("soft-count")).toHaveCount(0);
-  await expect(page.getByTestId("word-count")).toBeVisible();
-  await expect(status).toBeVisible();
+  await expect(page.getByTestId("word-count")).toHaveText(/words$/);
+  await expect(status).toHaveText("Saved");
   // Lint keeps running while hidden; leaving zen shows the newest result without re-linting.
   const before = await counts();
   await editor.fill("It was written quickly.");
@@ -145,11 +144,9 @@ try {
   expect(settled.replies).toBe(settled.requests);
   const source = JSON.parse(cli(["cat", "memo-doc", "--json"])).text;
   await editor.press("ControlOrMeta+Shift+Period");
-  await expect(page.getByRole("button", { name: "Zen", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "false",
-  );
+  await expect(page.locator(".zen-toggle")).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator('.cm-lint[data-code="style:adverb"]')).toHaveText("quickly");
+  await openMore(page);
   await expect(feedback.locator('[data-code="style:adverb"]')).toHaveCount(1);
   expect((await counts()).requests).toBe(settled.requests);
   expect(JSON.parse(cli(["cat", "memo-doc", "--json"])).text).toBe(source);
@@ -157,12 +154,10 @@ try {
   await editor.press("ControlOrMeta+Shift+Period");
   expect(await page.evaluate(() => localStorage.getItem("composed.zen"))).toBe("true");
   await page.reload();
-  await expect(page.getByRole("button", { name: "Zen", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(page.locator(".zen-toggle")).toHaveAttribute("aria-pressed", "true");
   await expect(feedback).toBeHidden();
   await expect(page.getByTestId("word-count")).toHaveText(/^4 \/ \d+ words$/);
+  await openMore(page);
   await page.getByRole("button", { name: "Zen", exact: true }).click();
   await expect(page.locator('.cm-lint[data-code="style:adverb"]')).toHaveText("quickly");
   expect(await page.evaluate(() => localStorage.getItem("composed.zen"))).toBe("false");
@@ -173,9 +168,7 @@ try {
   await expect(editor).toContainText("Synergy first");
   await expect.poll(async () => (await counts()).replies).toBeGreaterThan(0);
   await expect(page.locator('.cm-lint[data-code="jargon"]')).toHaveCount(0);
-  await expect(
-    page.getByRole("region", { name: "Writing feedback" }).locator('[data-code="jargon"]'),
-  ).toHaveCount(0);
+  await expect(page.locator(".feedback-list").locator('[data-code="jargon"]')).toHaveCount(0);
   await page.screenshot({ path: join(root, "test-results/plan-13-kinds-zen.png") });
   await writeFile(
     join(root, "test-results/plan-13-web.json"),

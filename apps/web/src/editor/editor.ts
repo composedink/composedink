@@ -1,6 +1,6 @@
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { EditorState, type Extension } from "@codemirror/state";
-import { EditorView, drawSelection } from "@codemirror/view";
+import { EditorView, drawSelection, tooltips } from "@codemirror/view";
 import { markdown } from "@codemirror/lang-markdown";
 import { tags as t } from "@lezer/highlight";
 import { LoroSyncPlugin } from "./sync";
@@ -55,6 +55,9 @@ export function sourceEditor(parent: HTMLElement, doc: LoroDoc, extensions: Exte
         syntaxHighlighting(prose),
         theme,
         drawSelection(),
+        tooltips({
+          tooltipSpace: () => ({ top: 0, left: 0, right: innerWidth, bottom: innerHeight - 46 }),
+        }),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ "aria-label": "Post text", spellcheck: "true" }),
         LoroSyncPlugin(doc, (d) => d.getText("mdx")),

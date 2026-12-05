@@ -1,3 +1,4 @@
+import { openMore, showThread } from "./harness.ts";
 import { chromium, expect, type Page } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
@@ -142,20 +143,19 @@ async function select(page: Page, needle: string) {
     )
     .toBe(needle.length);
 }
-/** Card top minus the highlight's top: zero when the comment is aligned with its anchor. */
-async function offset(page: Page, thread: string) {
-  const card = await page
-    .locator(`.thread-anchored .thread[data-thread="${thread}"]`)
-    .boundingBox();
-  const mark = await page.locator(`.cm-thread[data-thread="${thread}"]`).first().boundingBox();
-  if (!card || !mark) return Infinity;
-  return Math.round(card.y - mark.y);
+/** A fixed sheet stays on the line while the document scrolls and wraps. */
+async function offset(page: Page, _thread: string) {
+  return page
+    .locator(".comments-sheet")
+    .evaluate((el) => Math.round(innerHeight - 46 - el.getBoundingClientRect().bottom));
 }
 const threads = () =>
   cli("thread", "list", "talk") as {
     thread: string;
     state: string;
     messages: { by: unknown; text: string }[];
+    from: number | null;
+    to: number | null;
   }[];
 const evidence: Record<string, unknown> = {};
 
@@ -166,7 +166,7 @@ try {
   await page.goto(`http://127.0.0.1:${env.COMPOSED_PORT}/?doc=talk`);
   const editor = page.locator(".cm-content");
   const status = page.getByRole("status");
-  const column = page.getByRole("complementary", { name: "Comments" });
+  const column = page.locator(".comments-sheet .thread-column");
   await expect(editor).toContainText("Alpha beta gamma.");
 
   // Offline comment from a selection, aligned with its highlight.
@@ -183,9 +183,9 @@ try {
   await expect.poll(() => offset(page, beta)).toBeLessThanOrEqual(4);
   expect(await offset(page, beta)).toBeGreaterThanOrEqual(-4);
   // Reply through the op; attribution is the studio's human.
-  await column
-    .locator(`[data-thread="${beta}"]`)
-    .getByRole("textbox", { name: "Reply" })
+  await page
+    .locator(".writing-line")
+    .getByRole("textbox", { name: "Reply", exact: true })
     .fill("Because.");
   await page.keyboard.press("Enter");
   await expect(column.locator(`[data-thread="${beta}"]`)).toContainText("Because.");
@@ -206,15 +206,12 @@ try {
     "--text",
     "And gamma?",
   ).thread;
-  await expect(column.locator(`[data-thread="${gamma}"]`)).toBeVisible();
-  await expect
-    .poll(async () => {
-      const a = await column.locator(`[data-thread="${beta}"]`).boundingBox();
-      const b = await column.locator(`[data-thread="${gamma}"]`).boundingBox();
-      return a && b ? b.y - (a.y + a.height) : -1;
-    })
-    .toBeGreaterThanOrEqual(0);
-  evidence.stacking = true;
+  await showThread(page, gamma);
+  await expect(column.locator(".thread")).toHaveCount(1);
+  await expect(column.locator(`[data-thread="${gamma}"]`)).toContainText("And gamma?");
+  await showThread(page, beta);
+  await expect(column.locator(`[data-thread="${beta}"]`)).toContainText("Because.");
+  evidence.oneConversationAtATime = true;
 
   // A comment far down the document stays aligned after scrolling and re-wrapping.
   const far = cli(
@@ -229,36 +226,37 @@ try {
     "Far down.",
   ).thread;
   // The card is placed from CodeMirror's height map even before its line is rendered.
-  await column.locator(`[data-thread="${far}"]`).scrollIntoViewIfNeeded();
+  await showThread(page, far);
   await expect.poll(() => offset(page, far)).toBe(0);
   await page.mouse.wheel(0, -400);
   await expect.poll(() => offset(page, far)).toBe(0);
   await page.setViewportSize({ width: 820, height: 900 });
   // Re-wrapping moves the line; bring it back into CodeMirror's rendered viewport first.
-  await column.locator(`[data-thread="${far}"]`).scrollIntoViewIfNeeded();
+  await showThread(page, far);
   await expect.poll(() => offset(page, far)).toBe(0);
   await page.setViewportSize({ width: 1400, height: 900 });
   evidence.scrollAndResizeAlignment = true;
 
   // Typing above an anchor moves its comment with it.
   await page.evaluate(() => scrollTo(0, 0));
-  const before = (await column.locator(`[data-thread="${beta}"]`).boundingBox())!.y;
+  const before = threads().find((t) => t.thread === beta)!.from!;
   await editor.press("ControlOrMeta+a");
   await editor.press("ArrowLeft");
   await page.keyboard.insertText("Intro.\n\nMore intro.\n\n");
   await expect(status).toHaveText("Saved");
   await expect
-    .poll(async () => (await column.locator(`[data-thread="${beta}"]`).boundingBox())!.y - before)
-    .toBeGreaterThan(40);
-  await expect.poll(() => offset(page, beta)).toBeLessThanOrEqual(4);
+    .poll(() => threads().find((t) => t.thread === beta)!.from! - before)
+    .toBe("Intro.\n\nMore intro.\n\n".length);
+  await showThread(page, beta);
+  await expect(page.locator(`.cm-thread[data-thread="${beta}"]`)).toHaveText("beta");
   evidence.editMovement = true;
 
   // Resolve is a state change behind the list filter.
-  await column.locator(`[data-thread="${beta}"]`).getByRole("button", { name: "Resolve" }).click();
-  await expect(column.locator(`.thread-anchored [data-thread="${beta}"]`)).toHaveCount(0);
+  await page.locator(".writing-line").getByRole("button", { name: "Resolve", exact: true }).click();
+  await expect(column.locator(`.thread[data-thread="${beta}"]`)).toHaveCount(0);
   await expect(page.locator(`.cm-thread[data-thread="${beta}"]`)).toHaveCount(0);
   await page.getByRole("combobox", { name: "Comment filter" }).selectOption("resolved");
-  await expect(column.locator(`.thread-anchored [data-thread="${beta}"]`)).toHaveAttribute(
+  await expect(column.locator(`.thread[data-thread="${beta}"]`)).toHaveAttribute(
     "data-state",
     "resolved",
   );
@@ -268,10 +266,12 @@ try {
   await select(page, "gamma");
   await page.keyboard.press("Backspace");
   await expect(status).toHaveText("Saved");
-  const detached = page.getByRole("region", { name: "Detached comments" });
+  await showThread(page, gamma);
+  const detached = column;
   await expect(detached.locator(`[data-thread="${gamma}"]`)).toContainText("And gamma?");
   await expect(page.locator(`.cm-thread[data-thread="${gamma}"]`)).toHaveCount(0);
   await expect.poll(() => threads().find((t) => t.thread === gamma)?.state).toBe("detached");
+  await editor.focus();
   await page.keyboard.insertText("gamma");
   await expect(status).toHaveText("Saved");
   expect(threads().find((t) => t.thread === gamma)?.state).toBe("detached");
@@ -280,15 +280,18 @@ try {
   // Reload: everything comes back from the document.
   await page.reload();
   await expect(editor).toContainText("Alpha beta gamma.");
+  await showThread(page, gamma);
   await expect(detached.locator(`[data-thread="${gamma}"]`)).toBeVisible();
-  await expect(column.locator(`.thread-anchored [data-thread="${far}"]`)).toBeVisible();
-  await column.locator(`[data-thread="${far}"]`).scrollIntoViewIfNeeded();
+  await showThread(page, far);
+  await expect(column.locator(`.thread[data-thread="${far}"]`)).toBeVisible();
+  await showThread(page, far);
   await expect.poll(() => offset(page, far)).toBe(0);
   evidence.reload = true;
   await page.evaluate(() => scrollTo(0, 0));
 
   // Directed questions: the kind's four, editable; answers land as threads and alternatives.
   hold();
+  await openMore(page);
   await page.getByRole("button", { name: "Ask the model" }).click();
   await expect(page.getByRole("textbox", { name: /^Question \d$/ })).toHaveCount(4);
   await expect(page.getByRole("textbox", { name: "Question 1" })).toHaveValue(
@@ -314,6 +317,8 @@ try {
   await expect(answers.first().locator("h4")).toHaveText("Is the opening clear?");
   await expect(answers.first()).toContainText("Answer 1");
   expect(cli("cat", "talk", "--json").text).toBe(typed);
+  await openMore(page);
+  await page.getByRole("button", { name: "Ask the model", exact: true }).click();
   await answers.first().getByRole("button", { name: "Note: Name it." }).click();
   const note = column.locator(".thread.active");
   await expect(note).toContainText("Q: Is the opening clear?");
@@ -321,6 +326,8 @@ try {
   await expect(
     page.locator(`.cm-thread[data-thread="${await note.getAttribute("data-thread")}"]`),
   ).toHaveText("Delta");
+  await openMore(page);
+  await page.getByRole("button", { name: "Ask the model", exact: true }).click();
   await answers.first().getByRole("button", { name: "Show suggested rewrite (1)" }).click();
   // Showing the rewrite puts the caret in it: the in-place widget (plan 18) shows its versions.
   await expect(page.locator(".alt-slider .slider-position")).toHaveText("1 / 2");
@@ -338,6 +345,7 @@ try {
   // Cancellation before the answer commits: the request is removed (plan 18), the Ask form says
   // so, and late output is ignored.
   hold();
+  await openMore(page);
   await page.getByRole("button", { name: "Ask the model" }).click();
   await page
     .getByRole("form", { name: "Feedback questions" })
@@ -361,8 +369,9 @@ try {
   evidence.cancel = true;
 
   // Zen hides the column and highlights; threads keep syncing underneath.
+  await openMore(page);
   await page.getByRole("button", { name: "Zen", exact: true }).click();
-  await expect(column).toHaveCount(0);
+  await expect(column).toBeHidden();
   await expect(page.locator(".cm-thread")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Ask the model" })).toBeHidden();
   const quiet = cli(
@@ -377,7 +386,9 @@ try {
     "While zen.",
   ).thread;
   await page.waitForTimeout(300);
+  await openMore(page);
   await page.getByRole("button", { name: "Zen", exact: true }).click();
+  await showThread(page, quiet);
   await expect(column.locator(`[data-thread="${quiet}"]`)).toContainText("While zen.");
   await expect(page.locator(`.cm-thread[data-thread="${quiet}"]`)).toHaveCount(1);
   evidence.zen = true;
@@ -388,7 +399,7 @@ try {
     JSON.stringify(evidence, null, 2),
   );
   console.log(
-    "Threads: offline open/reply/resolve, stacking, scroll/resize alignment, edit movement, detachment, reload, model answers, cancel and zen PASS",
+    "Threads: offline open/reply/resolve, sheet navigation, scroll/resize stability, edit movement, detachment, reload, model answers, cancel and zen PASS",
   );
 } finally {
   await browser.close();

@@ -1,3 +1,4 @@
+import { openMore } from "./harness.ts";
 import { expect } from "@playwright/test";
 import { withStudio } from "./harness.ts";
 
@@ -9,7 +10,7 @@ await withStudio(
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${origin}/?doc=flip`);
     const editor = page.locator(".cm-content");
-    await expect(editor.locator(".cm-settings-fold")).toBeVisible();
+    await expect(editor.locator(".cm-settings-fold")).toHaveCount(1);
     await page.keyboard.insertText(
       "Intro sentence stays put. The homepage is a Nokia 3310. A closing line follows it.",
     );
@@ -31,6 +32,8 @@ await withStudio(
     await expect(page.locator(".cm-alt-bracket")).toHaveCount(2);
     const slider = page.locator(".alt-slider");
     const selectAlt = async () => {
+      await openMore(page);
+      await openMore(page);
       await page
         .getByRole("region", { name: "Alternatives" })
         .getByRole("button", { name: "Next", exact: true })
@@ -158,6 +161,33 @@ await withStudio(
     expect((await offset()).height).toBeGreaterThan(40);
     evidence.remoteAndScroll = true;
     await remote.close();
+    const locked = json("cat", "flip", "--json");
+    const owner = locked.alts[0].id;
+    cli(
+      "alt",
+      "propose",
+      "flip",
+      "--base",
+      locked.base,
+      "--quote",
+      "A later paragraph for scrolling.",
+      "--nth",
+      "0",
+      "--version",
+      "A later note.",
+    );
+    await expect(page.locator(".cm-alt-bracket.start")).toHaveCount(2);
+    await editor.focus();
+    await editor.press("Tab");
+    const ownedSlot = slider.getByRole("textbox", { name: "Write another version" });
+    await ownedSlot.fill("This draft belongs to the first stack.");
+    const other = await page.locator(".cm-alt-bracket.start").nth(1).boundingBox();
+    await page.mouse.move(other!.x + 6, other!.y + 12);
+    await expect(slider).toHaveAttribute("data-alt", owner);
+    await expect(ownedSlot).toBeFocused();
+    await expect(ownedSlot).toHaveValue("This draft belongs to the first stack.");
+    await ownedSlot.press("Escape");
+    evidence.authoringStaysWithItsStack = true;
     await page.setViewportSize({ width: 1280, height: 800 });
     await editor.focus();
     await editor.press("ControlOrMeta+Shift+Enter");

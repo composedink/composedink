@@ -42,7 +42,7 @@ export function ShareButton({
       title={
         signedIn
           ? "Share a preview link with comments"
-          : "Sign in to share: preview links live on your composed server. See Sign in, top right."
+          : "Sign in to share: preview links live on your composed server. See Sign in under More."
       }
       onClick={onToggle}
     >

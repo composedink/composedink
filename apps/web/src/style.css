@@ -147,8 +147,7 @@ main {
 }
 
 /* Page header: wordmark or All posts, the title, the actions, the sign-in state. */
-.app-header,
-.editor-header {
+.app-header {
   display: flex;
   align-items: center;
   gap: 0.75rem 1.25rem;
@@ -158,19 +157,6 @@ main {
   font: 600 1.05rem/1 var(--prose);
   letter-spacing: 0.01em;
   margin-right: auto;
-}
-.editor-header .back {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.editor-header h1 {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
-  font: 600 1.35rem/1.3 var(--prose);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .header-actions {
   display: flex;
@@ -460,30 +446,13 @@ dialog.new-post h2 {
 .editor {
   padding-bottom: 0;
 }
-.editor-header {
-  flex-wrap: wrap;
-}
-.editor-header .back {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-}
-.editor-header h1 {
-  flex: 1 1 12rem;
-}
 .header-actions {
   flex: none;
   flex-wrap: nowrap;
   margin-left: auto;
 }
 .workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 22rem;
-  gap: 2.5rem;
-  align-items: start;
-}
-.editor.zen .workspace {
-  grid-template-columns: minmax(0, 1fr);
+  display: block;
 }
 .writing {
   min-width: 0;
@@ -702,20 +671,6 @@ dialog.new-post h2 {
 }
 
 /* The aids column: feedback, alternatives, stash, then the components disclosure. */
-.aids {
-  border-left: 1px solid var(--rule);
-  padding-left: 1.5rem;
-  font-size: 0.9375rem;
-}
-.aids h2 {
-  font: 600 0.8125rem/1.3 var(--chrome);
-  letter-spacing: 0.02em;
-  color: var(--muted);
-  margin: 1.5rem 0 0.5rem;
-}
-.aids h2:first-child {
-  margin-top: 0.25rem;
-}
 .empty-note {
   margin: 0.25rem 0;
   font-size: 0.875rem;
@@ -933,16 +888,6 @@ textarea {
   font-family: var(--chrome);
 }
 
-@media (max-width: 999px) {
-  .workspace {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .aids {
-    border-left: 0;
-    border-top: 1px solid var(--rule);
-    padding: 1.25rem 0 0;
-  }
-}
 @media (max-width: 700px) {
   main {
     padding-inline: 1rem;
@@ -981,61 +926,16 @@ textarea {
   justify-self: start;
 }
 
-/* Status bar */
-.statusbar {
-  position: sticky;
-  bottom: 0;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 1.25rem;
-  margin-top: 1rem;
-  padding: 0.45rem 0;
-  border-top: 1px solid var(--rule);
-  background: var(--paper);
-  font-size: 0.875rem;
-}
-.statusbar > * {
-  /* Items never wrap or shrink; only the sparkline's hover text gives way (ellipsis). */
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.statusbar .sparkline-wrap {
-  flex-shrink: 1;
-}
-.statusbar [role="status"] {
-  margin: 0;
-}
-.statusbar .zen-toggle {
-  margin-left: 0;
-}
-.editor.zen .statusbar .zen-toggle {
-  margin-left: auto;
-}
-.statusbar .zen-toggle[aria-pressed="true"] {
+.zen-toggle[aria-pressed="true"] {
   background: var(--ink);
   border-color: var(--ink);
   color: var(--paper);
 }
-.statusbar .shortcuts {
-  margin-left: auto;
+.more-controls .shortcuts {
   position: relative;
 }
-.statusbar .words {
-  font-variant-numeric: tabular-nums;
-}
-.statusbar .words.over {
+.more-controls .warning {
   color: var(--warn-ink);
-  font-weight: 600;
-}
-.statusbar .warning {
-  color: var(--warn-ink);
-  max-width: 22rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.statusbar .session {
-  color: var(--muted);
 }
 .shortcuts-panel {
   top: auto;
@@ -1158,9 +1058,6 @@ kbd {
   padding-left: 0;
   font-size: 14px;
 }
-.thread-anchored {
-  position: relative;
-}
 .thread {
   border: 1px solid var(--rule);
   border-radius: 6px;
@@ -1168,18 +1065,9 @@ kbd {
   padding: 0.5rem;
   margin-bottom: 0.5rem;
 }
-.thread-anchored > .thread {
-  position: absolute;
-  left: 0;
-  right: 0;
-  margin: 0;
-}
 .thread.active {
   border-color: var(--ink);
   box-shadow: 0 1px 4px rgb(0 0 0 / 15%);
-}
-.thread[data-state="resolved"] {
-  opacity: 0.7;
 }
 .thread blockquote {
   margin: 0 0 0.25rem;
@@ -1200,10 +1088,6 @@ kbd {
   margin: 0 0 0.25rem;
   font-size: 12px;
   color: var(--alt-ink);
-}
-.thread-detached {
-  margin-top: 1rem;
-  border-top: 1px solid var(--rule);
 }
 .cm-thread {
   background: rgb(240 205 90 / 35%);
@@ -1336,4 +1220,322 @@ kbd {
 .selection-bar input {
   min-width: 0;
   flex: 1;
+}
+
+/* Plan 19: the page and its single waking line. */
+.editor.quiet {
+  padding: 104px 24px 0;
+}
+.quiet .workspace {
+  display: block;
+}
+.quiet .source-row {
+  display: block;
+}
+.quiet .editor-column {
+  margin: 0 auto;
+  max-width: calc(70ch + 4px);
+  font: 19px/1.65 var(--prose);
+}
+.quiet .post-title {
+  max-width: none;
+  padding: 0 2px;
+  margin: 0 0 26px;
+}
+.quiet .post-title textarea {
+  font: 600 31px/1.2 var(--prose);
+  padding: 0;
+}
+.quiet .cm-content {
+  padding: 0 0 170px;
+}
+.quiet .cm-gutters {
+  display: none;
+}
+.quiet .cm-line:has(.cm-settings-fold),
+.quiet .cm-line:has(.cm-settings-fold) + .cm-line:has(> br:only-child) {
+  height: 0;
+  min-height: 0;
+  line-height: 0;
+  overflow: hidden;
+}
+.quiet .cm-settings-fold {
+  display: none;
+}
+.quiet:not(.reviewing) .cm-lint {
+  text-decoration: none;
+}
+.cm-review-current {
+  background: rgb(186 98 0 / 14%);
+  border-radius: 2px;
+  text-decoration: underline wavy var(--warn);
+  text-underline-offset: 5px;
+}
+.quiet[data-typing="true"] .alt-slider,
+.quiet[data-typing="true"] .cm-tooltip:has(> .selection-bar),
+.quiet.zen .alt-slider,
+.quiet.zen .cm-tooltip:has(> .selection-bar),
+.quiet.reviewing .alt-slider {
+  visibility: hidden;
+  pointer-events: none;
+}
+.writing-line {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 30;
+  inset: auto 0 0;
+  height: 46px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  background: var(--paper);
+  border-top: 1px solid rgb(182 196 186 / 60%);
+  font: 13px/1.4 var(--chrome);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.quiet[data-awake="true"] .writing-line,
+.writing-line:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+.writing-line > * {
+  flex-shrink: 0;
+}
+.writing-line button,
+.writing-line .back {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  border-radius: 4px;
+  padding: 5px 8px;
+  color: inherit;
+  text-decoration: none;
+}
+.writing-line button:hover:not(:disabled) {
+  background: var(--green-wash);
+  color: var(--ink);
+}
+.writing-line button:disabled {
+  color: var(--muted);
+}
+.writing-line .words,
+.writing-line [role="status"] {
+  padding: 5px 8px;
+  margin: 0;
+}
+.writing-line .words.over {
+  color: var(--warn-ink);
+  font-weight: 600;
+}
+.line-space {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.line-label {
+  color: var(--ink);
+  padding: 0 8px;
+}
+.writing-line kbd {
+  font: 11px/1 var(--chrome);
+  color: var(--muted);
+  padding: 3px 4px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--surface);
+}
+.surface-sheet {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 25;
+  bottom: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(720px, calc(100vw - 32px));
+  max-height: min(65vh, 650px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 22px 25px;
+  border: 1px solid var(--rule);
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: var(--paper);
+  box-shadow: 0 -10px 35px -20px rgb(37 51 46 / 30%);
+  font: 15px/1.5 var(--chrome);
+}
+.surface-sheet h2 {
+  font-size: 15px;
+}
+.sheet-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.sheet-heading h2 {
+  margin: 0;
+}
+.sheet-close {
+  float: right;
+}
+.surface-notices {
+  position: fixed;
+  z-index: 35;
+  bottom: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(720px, calc(100vw - 32px));
+  max-height: 60vh;
+  overflow: auto;
+}
+.surface-notices:empty {
+  display: none;
+}
+.more-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin: 20px 0;
+}
+.more-controls .sparkline-wrap {
+  flex: 1 1 100%;
+}
+.reading-settings {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.reading-settings h2 {
+  grid-column: 1/-1;
+  margin: 0;
+}
+.reading-settings .field {
+  display: grid;
+  gap: 4px;
+}
+.reading-settings button {
+  justify-self: start;
+}
+.review-message {
+  min-width: 0;
+  max-width: 230px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.writing-line q {
+  max-width: 160px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 17px/1 var(--prose);
+  color: var(--ink);
+}
+.review-groups {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+}
+.reply-line {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+}
+.reply-line form,
+.thread-controls,
+.reply-input,
+.comment-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+}
+.reply-line input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: 17px/1.4 var(--prose);
+}
+.reply-line .thread-actions {
+  display: flex;
+  margin: 0;
+}
+.comments-sheet .thread-column {
+  width: auto;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+.comments-sheet .thread {
+  position: static;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.comments-sheet .thread.active {
+  border: 0;
+}
+.comments-sheet .thread-column nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+}
+.comments-sheet .comment-composer {
+  margin-bottom: 12px;
+}
+.comments-sheet .message {
+  font: 17px/1.55 var(--prose);
+}
+.comments-sheet .message strong {
+  font: 600 13px/1.4 var(--chrome);
+  display: block;
+}
+@media (max-width: 720px) {
+  .editor.quiet {
+    padding: 64px 20px 0;
+  }
+  .writing-line {
+    padding-inline: 6px;
+    overflow-x: auto;
+  }
+  .writing-line button,
+  .writing-line .words,
+  .writing-line [role="status"] {
+    padding-inline: 5px;
+  }
+  .reading-settings {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .writing-line,
+  .alt-slider,
+  .version-row {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.writing-line [hidden] {
+  display: none !important;
+}
+
+.surface-sheet[hidden] {
+  display: none;
+}
+
+.comments-sheet .thread.active {
+  box-shadow: none;
 }

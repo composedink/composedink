@@ -1,3 +1,4 @@
+import { openMore } from "./harness.ts";
 import { chromium, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
@@ -93,6 +94,7 @@ try {
   release();
   // Plan 18: the aside counts alternatives; the widget above the range shows its versions.
   await expect(page.getByTestId("alt-count")).toHaveText("1 alternative in this post");
+  await openMore(page);
   await page
     .getByRole("region", { name: "Alternatives" })
     .getByRole("button", { name: "Next" })
@@ -140,6 +142,7 @@ try {
   await expect(page.getByTestId("alt-count")).toHaveText("1 alternative in this post");
   await page.reload();
   await expect(page.getByTestId("alt-count")).toHaveText("1 alternative in this post");
+  await openMore(page);
   await page
     .getByRole("region", { name: "Alternatives" })
     .getByRole("button", { name: "Next" })

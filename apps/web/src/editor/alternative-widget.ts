@@ -2,12 +2,12 @@ import { Prec, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType } from "@codemirror/view";
 import { splitSentences } from "@composedink/lint/prose";
 import type { Alt } from "./alternatives";
-import { describe } from "../Notice";
 
 export type AltAction = "next" | "prev" | "keep" | "ghost" | number;
 export const setAlternatives = StateEffect.define<readonly Alt[]>();
 const hover = StateEffect.define<string | null>();
 const writing = StateEffect.define<boolean>();
+const dismiss = StateEffect.define<boolean>();
 class Bracket extends WidgetType {
   constructor(
     readonly end: boolean,
@@ -31,51 +31,66 @@ export function alternativeWidget(
   run: (id: string, action: AltAction) => Promise<unknown>,
   add: (id: string, text: string) => Promise<unknown>,
   onCurrent: (alt: Alt | null, writing: boolean) => void,
+  fail: (error: unknown) => void,
 ) {
-  const field = StateField.define<{ alts: readonly Alt[]; hover: string | null; writing: boolean }>(
-    {
-      create: () => ({ alts: [], hover: null, writing: false }),
-      update(value, tr) {
-        let alts = value.alts;
-        if (tr.docChanged)
-          alts = alts.map((a) => ({
-            ...a,
-            from: tr.changes.mapPos(a.from, -1),
-            to: tr.changes.mapPos(a.to, 1),
-          }));
-        let next = { ...value, alts };
-        for (const e of tr.effects) {
-          if (e.is(setAlternatives)) next.alts = e.value;
-          if (e.is(hover)) next.hover = e.value;
-          if (e.is(writing)) next.writing = e.value;
+  const field = StateField.define<{
+    alts: readonly Alt[];
+    hover: string | null;
+    writing: string | null;
+    dismissed: boolean;
+  }>({
+    create: () => ({ alts: [], hover: null, writing: null, dismissed: false }),
+    update(value, tr) {
+      let alts = value.alts;
+      if (tr.docChanged)
+        alts = alts.map((a) => ({
+          ...a,
+          from: tr.changes.mapPos(a.from, -1),
+          to: tr.changes.mapPos(a.to, 1),
+        }));
+      let next = { ...value, alts, dismissed: tr.selection ? false : value.dismissed };
+      for (const e of tr.effects) {
+        if (e.is(setAlternatives)) next.alts = e.value;
+        if (e.is(hover)) {
+          next.hover = e.value;
+          next.dismissed = false;
         }
-        return next;
-      },
-      provide: (f) =>
-        EditorView.decorations.compute([f], (state) =>
-          Decoration.set(
-            state.field(f).alts.flatMap((a) =>
-              a.to > a.from && a.to <= state.doc.length
-                ? [
-                    Decoration.widget({
-                      widget: new Bracket(false, a.active > 0),
-                      side: 1,
-                    }).range(a.from),
-                    Decoration.widget({
-                      widget: new Bracket(true, a.active > 0),
-                      side: -1,
-                    }).range(a.to),
-                  ]
-                : [],
-            ),
-            true,
-          ),
-        ),
+        if (e.is(dismiss)) next.dismissed = e.value;
+        if (e.is(writing))
+          next.writing = e.value
+            ? ((
+                next.alts.find((a) => a.id === next.hover) ??
+                at(next.alts, tr.state.selection.main.head)
+              )?.id ?? null)
+            : null;
+      }
+      return next;
     },
-  );
+    provide: (f) =>
+      EditorView.decorations.compute([f], (state) =>
+        Decoration.set(
+          state.field(f).alts.flatMap((a) =>
+            a.to > a.from && a.to <= state.doc.length
+              ? [
+                  Decoration.widget({
+                    widget: new Bracket(false, a.active > 0),
+                    side: 1,
+                  }).range(a.from),
+                  Decoration.widget({
+                    widget: new Bracket(true, a.active > 0),
+                    side: -1,
+                  }).range(a.to),
+                ]
+              : [],
+          ),
+          true,
+        ),
+      ),
+  });
   const current = (view: EditorView) => {
     const value = view.state.field(field);
-    if (!view.state.selection.main.empty) return undefined;
+    if (!view.state.selection.main.empty || value.dismissed) return undefined;
+    if (value.writing) return value.alts.find((a) => a.id === value.writing);
     return (
       value.alts.find((a) => a.id === value.hover) ?? at(value.alts, view.state.selection.main.head)
     );
@@ -89,10 +104,6 @@ export function alternativeWidget(
     input.className = "version-slot";
     input.placeholder = "Write another version";
     input.setAttribute("aria-label", "Write another version");
-    const error = document.createElement("div");
-    error.className = "notice slider-error";
-    error.setAttribute("role", "alert");
-    error.hidden = true;
     const position = document.createElement("span");
     position.className = "slider-position sr-only";
     const announce = document.createElement("span");
@@ -103,16 +114,10 @@ export function alternativeWidget(
     let shown: Alt | undefined;
     let signature = "";
     let busy = false;
-    const report = (e: unknown) => {
-      const notice = describe(e);
-      error.textContent = [notice.title, notice.detail].filter(Boolean).join(" ");
-      error.hidden = false;
-      measure();
-    };
+    const report = (error: unknown) => fail(error);
     const act = (action: AltAction) => {
       if (!shown || busy) return;
       busy = true;
-      error.hidden = true;
       void run(shown.id, action)
         .catch(report)
         .finally(() => {
@@ -129,7 +134,6 @@ export function alternativeWidget(
         return;
       event.preventDefault();
       busy = true;
-      error.hidden = true;
       void add(shown.id, input.value)
         .then(() => {
           input.value = "";
@@ -191,7 +195,7 @@ export function alternativeWidget(
             left: edge.left - origin.left - 10,
             top: first.top - origin.top - pad - alt.active * lh - 1,
             font: `${style.fontStyle} ${style.fontWeight} ${style.fontSize}/${lh}px ${style.fontFamily}`,
-            writing: view.state.field(field).writing,
+            writing: Boolean(view.state.field(field).writing),
           };
         },
         write(layout) {
@@ -252,7 +256,7 @@ export function alternativeWidget(
               input.style.height = `${lh}px`;
               list.append(input);
             }
-            dom.append(before, now, after, list, error);
+            dom.append(before, now, after, list);
             now.style.top = `${alt.active * lh}px`;
             if (
               previous?.id === alt.id &&
@@ -319,6 +323,14 @@ export function alternativeWidget(
     Prec.highest(
       keymap.of([
         {
+          key: "Escape",
+          run(view) {
+            if (!current(view)) return false;
+            view.dispatch({ effects: dismiss.of(true) });
+            return true;
+          },
+        },
+        {
           key: "Tab",
           run(view) {
             const alt = current(view);
@@ -341,7 +353,7 @@ export function alternativeWidget(
         const alt = pos === null ? undefined : at(view.state.field(field).alts, pos);
         if (alt) {
           clearTimeout(leave);
-          if (view.state.field(field).hover !== alt.id)
+          if (view.state.field(field).hover !== alt.id || view.state.field(field).dismissed)
             view.dispatch({ effects: hover.of(alt.id) });
         } else if (view.state.field(field).hover !== null) schedule(view);
         return false;
@@ -353,3 +365,8 @@ export function alternativeWidget(
     }),
   ];
 }
+
+export const writeAnotherVersion = (view: EditorView) => {
+  view.focus();
+  view.dispatch({ effects: writing.of(true) });
+};

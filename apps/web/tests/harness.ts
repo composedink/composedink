@@ -85,3 +85,77 @@ export async function withStudio(name: string, run: (s: Studio) => Promise<void>
     await rm(home, { recursive: true, force: true });
   }
 }
+
+/** More is keyboard reachable even while a selection or alternative owns the line. */
+export async function openMore(page: Page) {
+  if (await page.getByRole("region", { name: "More", exact: true }).isVisible()) return;
+  const editor = page.locator(".cm-content");
+  await editor.focus();
+  await editor.press("Escape");
+  await editor.press("Escape");
+  await page.keyboard.press("F6");
+  await page.getByRole("button", { name: "More", exact: true }).click();
+}
+export async function closeMore(page: Page) {
+  const sheet = page.getByRole("region", { name: "More", exact: true });
+  if (await sheet.isVisible())
+    await sheet.getByRole("button", { name: "Done", exact: true }).click();
+}
+
+export async function selectText(page: Page, quote: string) {
+  await page.locator(".cm-content").evaluate((editor, quote) => {
+    editor.focus();
+    const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    const nodes: Node[] = [];
+    let text = "";
+    while (walker.nextNode()) {
+      nodes.push(walker.currentNode);
+      text += walker.currentNode.textContent ?? "";
+    }
+    const start = text.indexOf(quote);
+    if (start < 0) throw Error(`Text not rendered: ${quote}`);
+    const range = document.createRange();
+    let offset = 0;
+    for (const node of nodes) {
+      const end = offset + (node.textContent?.length ?? 0);
+      if (start >= offset && start < end) range.setStart(node, start - offset);
+      if (start + quote.length > offset && start + quote.length <= end) {
+        range.setEnd(node, start + quote.length - offset);
+        break;
+      }
+      offset = end;
+    }
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }, quote);
+  await expect(page.getByRole("toolbar", { name: "Selection actions" })).toBeVisible();
+}
+
+export async function openComments(page: Page) {
+  const sheet = page.getByRole("region", { name: "Comment sheet" });
+  if (await sheet.isVisible()) return;
+  await closeMore(page);
+  const editor = page.locator(".cm-content");
+  await editor.focus();
+  await editor.press("Escape");
+  await editor.press("Escape");
+  await page.keyboard.press("F6");
+  await page
+    .locator(".writing-line")
+    .getByRole("button", { name: /^Comments/ })
+    .click();
+}
+export async function showThread(page: Page, id: string) {
+  await openComments(page);
+  const sheet = page.getByRole("region", { name: "Comment sheet" });
+  const nav = sheet.getByRole("navigation", { name: "Comment navigation" });
+  const count = (await nav.count())
+    ? Number((await nav.locator("span").textContent())?.split("of")[1])
+    : 1;
+  for (let i = 0; i < count; i++) {
+    if (await sheet.locator(`.thread[data-thread="${id}"]`).count()) return;
+    await nav.getByRole("button", { name: "Next comment" }).click();
+  }
+  throw Error(`Comment not available in this filter: ${id}`);
+}

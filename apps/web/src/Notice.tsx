@@ -66,7 +66,7 @@ export function describe(error: unknown): NoticeContent {
       return {
         code,
         title: "This device was signed out. Sign in again to sync.",
-        detail: "Use Sign in at the top of the page for the command.",
+        detail: "Use Sign in under More for the command.",
       };
     case "NothingToUndo":
       return { code, title: "There is nothing to undo.", detail: "Only your own operations undo." };
@@ -75,7 +75,7 @@ export function describe(error: unknown): NoticeContent {
         return {
           code: "Disconnected",
           title: "Lost the connection to composed before it replied.",
-          detail: "Your text is kept; try again once the status bar says Saved.",
+          detail: "Your text is kept; try again once the line says Saved.",
         };
   }
   return { code, title: sentence(reason), detail: recovery };

@@ -1,3 +1,4 @@
+import { openMore } from "./harness.ts";
 import { chromium, expect } from "@playwright/test";
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
@@ -93,14 +94,17 @@ try {
   // Plan 18: the reason is the button's tooltip; the header's Sign in has the command.
   await expect(share).toHaveAttribute("title", /^Sign in to share/);
   await expect(page.getByTestId("share-fix")).toHaveCount(0);
+  await openMore(page);
   await page.getByRole("button", { name: "Zen" }).click();
   await expect(share).toBeDisabled();
+  await openMore(page);
   await page.getByRole("button", { name: "Zen" }).click();
   await writeFile(
     join(signedOut.path, "session.json"),
     JSON.stringify({ server: "https://example.test" }),
   );
   await page.reload();
+  await openMore(page);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("dialog", { name: "Sign in" })).toContainText(
     "composed login https://example.test",
@@ -140,6 +144,7 @@ try {
   // Signed in, Share opens the panel with this post's link.
   const open = guest.getByRole("button", { name: "Share", exact: true });
   await expect(open).toBeEnabled();
+  await guest.keyboard.press("F6");
   await open.click();
   const panel = guest.getByRole("region", { name: "Share" });
   await expect(panel.locator(`[data-link="${link.link}"]`)).toContainText("live");

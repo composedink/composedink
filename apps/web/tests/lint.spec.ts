@@ -1,3 +1,4 @@
+import { openMore } from "./harness.ts";
 import { chromium, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
@@ -66,15 +67,17 @@ try {
   await page.goto(`http://127.0.0.1:${env.COMPOSED_PORT}/?doc=editor`);
   const editor = page.locator(".cm-content");
   await editor.fill("😀 This is an test. It was written quickly to utilize tools.");
-  const feedback = page.getByRole("region", { name: "Writing feedback" });
+  const feedback = page.locator(".feedback-list");
   await expect(feedback.locator('[data-code="style:adverb"]')).toHaveAttribute("data-from", "35");
   await expect(page.locator('.cm-lint[data-code="style:simpler"]')).toHaveText("utilize");
   const before = JSON.parse(cli("cat", "editor", "--json")).text;
   // Plan 18: feedback groups by rule; a rule's row opens to its instances.
+  await openMore(page);
   await feedback.locator('.rule-group[data-rule="style:simpler"] .rule-toggle').click();
   await feedback.getByRole("button", { name: "Propose “use”", exact: true }).click();
   await expect(page.getByTestId("alt-count")).toHaveText("1 alternative in this post");
   expect(JSON.parse(cli("cat", "editor", "--json")).text).toBe(before);
+  await openMore(page);
   await page
     .getByRole("region", { name: "Alternatives" })
     .getByRole("button", { name: "Next" })
@@ -82,6 +85,7 @@ try {
   await editor.focus();
   await editor.press("Alt+ArrowDown");
   await expect(editor).toContainText("to use tools.");
+  await openMore(page);
   await expect(feedback.locator('[data-code="style:adverb"]')).toHaveCount(1);
   await feedback.locator('.rule-group[data-rule="style:adverb"] .rule-toggle').click();
   await feedback
@@ -90,6 +94,7 @@ try {
     .click();
   await expect(feedback.locator('[data-code="style:adverb"]')).toHaveCount(0);
   await page.reload();
+  await openMore(page);
   await expect(feedback.locator('[data-code="style:adverb"]')).toHaveCount(1);
   await editor.fill("Stale quickly.");
   await expect(page.getByRole("status")).toHaveText("Saved");
@@ -100,11 +105,13 @@ try {
   await expect(feedback.locator(".diagnostic")).toHaveCount(0);
   await expect(page.locator(".cm-lint")).toHaveCount(0);
   await editor.fill("The garden grows quickly.");
+  await openMore(page);
   await expect(feedback.locator('[data-code="style:adverb"]')).toHaveCount(1);
   await editor.fill("<Chart name={42} />");
   await expect(feedback.locator('[data-code="block:props"]')).toHaveAttribute("data-from", "0");
   await expect(feedback.locator('[data-code="block:props"]')).toHaveAttribute("data-to", "19");
   await editor.fill("The garden grows quickly.");
+  await openMore(page);
   await expect(feedback.locator('[data-code="style:adverb"]')).toHaveCount(1);
   await page.screenshot({ path: join(root, "test-results/plan-06-lint.png") });
   await writeFile(

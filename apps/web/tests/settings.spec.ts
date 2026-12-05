@@ -1,3 +1,4 @@
+import { openMore } from "./harness.ts";
 import { expect } from "@playwright/test";
 import { withStudio } from "./harness.ts";
 // Plan 18 Task 3: the settings strip, the folded block and the malformed-block notice.
@@ -47,12 +48,12 @@ await withStudio("settings", async ({ origin, page: open, cli, json, shot, evide
   const words = page.getByTestId("word-count");
   await expect(words).toHaveText("13 / 1200 words");
   await expect(page.getByTestId("sparkline").locator(".bar")).toHaveCount(3);
-  await editor.locator(".cm-settings-fold").click();
+  await openMore(page);
+  await page.getByRole("button", { name: "Edit source settings" }).click();
   await expect(editor).toContainText("budget: 1200");
   await page.keyboard.insertText("\nbroken: [unclosed");
   await expect(status).toHaveText("Saved");
-  const feedback = page.getByRole("region", { name: "Writing feedback" });
-  const notice = feedback.getByRole("alert");
+  const notice = page.getByRole("alert");
   await expect(notice).toHaveCount(1);
   await expect(notice).toContainText("The post's settings block is malformed (line 6):");
   await expect(words).toHaveText("13 / 1200 words");
@@ -71,7 +72,7 @@ await withStudio("settings", async ({ origin, page: open, cli, json, shot, evide
   expect(text()).not.toContain("broken");
   // A block that parses folds again once the caret leaves it.
   await editor.locator(".cm-line").last().click();
-  await expect(editor.locator(".cm-settings-fold")).toBeVisible();
+  await expect(editor.locator(".cm-settings-fold")).toHaveCount(1);
   evidence.fixedNoticeGone = true;
 
   // Replacing everything (select all, then type) still replaces the block.

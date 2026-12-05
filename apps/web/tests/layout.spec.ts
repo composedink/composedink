@@ -1,3 +1,4 @@
+import { openMore, openComments } from "./harness.ts";
 import { expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { withStudio } from "./harness.ts";
@@ -25,7 +26,7 @@ await withStudio("layout", async ({ origin, page: open, cli, json, shot, evidenc
   const page = await open(1250);
   await page.goto(`${origin}/?doc=essay`);
   const editor = page.locator(".cm-content");
-  await expect(editor.locator(".cm-settings-fold")).toBeVisible();
+  await expect(editor.locator(".cm-settings-fold")).toHaveCount(1);
   await editor.fill(prose);
   await expect.poll(() => json("cat", "essay", "--json").text).toBe(prose);
   await expect(page.getByRole("status")).toHaveText("Saved");
@@ -41,7 +42,7 @@ await withStudio("layout", async ({ origin, page: open, cli, json, shot, evidenc
   evidence.measure1250 = Math.round(m.ch);
 
   // No comment column (and no filter) until there is a comment.
-  await expect(page.locator(".thread-column")).toHaveCount(0);
+  await expect(page.locator(".thread-column")).toBeHidden();
   await expect(page.getByRole("combobox", { name: "Comment filter" })).toHaveCount(0);
   await shot(page, "layout-1250");
 
@@ -49,12 +50,13 @@ await withStudio("layout", async ({ origin, page: open, cli, json, shot, evidenc
   const lint = json("lint", "essay") as { code: string; severity: string }[];
   const filler = lint.filter((d) => d.code === "filler").length;
   expect(filler).toBeGreaterThanOrEqual(4);
-  const feedback = page.getByRole("region", { name: "Writing feedback" });
+  const feedback = page.locator(".feedback-list");
   const group = feedback.locator('.rule-group[data-rule="filler"]');
   await expect(group.locator(".rule-name")).toHaveText("Hedges and intensifiers");
   await expect(group.locator(".rule-count")).toHaveText(String(filler));
   await expect(group.locator(".diagnostic")).toHaveCount(filler);
   await expect(group.locator(".diagnostic").first()).toBeHidden();
+  await openMore(page);
   await group.locator(".rule-toggle").click();
   await expect(group.locator(".diagnostic").first()).toBeVisible();
   await expect(group.locator(".diagnostic").first().locator("q")).toHaveText("I think");
@@ -73,6 +75,7 @@ await withStudio("layout", async ({ origin, page: open, cli, json, shot, evidenc
   const border = await group.evaluate((el) => getComputedStyle(el).borderLeftWidth);
   expect(border).toBe("1px");
   // Dismiss all clears a rule.
+  await openMore(page);
   await group.getByRole("button", { name: "Dismiss all: Hedges and intensifiers" }).click();
   await expect(group).toHaveCount(0);
   evidence.groupedFeedback = { filler, groups: await feedback.locator(".rule-group").count() };
@@ -129,21 +132,24 @@ await withStudio("layout", async ({ origin, page: open, cli, json, shot, evidenc
     "--text",
     "This is the line.",
   );
+  await openComments(page);
   await expect(page.locator(".thread-column")).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Comment filter" })).toBeVisible();
   await shot(page, "layout-1250-comment");
   evidence.commentColumn = true;
 
   // Zen hides the aids and the settings; the status bar keeps words, save state and Zen.
+  await openMore(page);
   await page.getByRole("button", { name: "Zen", exact: true }).click();
   await expect(page.getByRole("complementary", { name: "Writing aids" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Post settings" })).toHaveCount(0);
-  await expect(page.locator(".thread-column")).toHaveCount(0);
+  await expect(page.locator(".thread-column")).toBeHidden();
   const bar = await page
-    .locator("footer.statusbar")
+    .locator("footer.writing-line")
     .evaluate((el) => [...el.children].map((c) => (c.textContent ?? "").trim()).filter(Boolean));
-  expect(bar).toEqual([expect.stringMatching(/^\d+ \/ 1200 words$/), "Saved", "Zen"]);
+  expect(bar.slice(1, 3)).toEqual([expect.stringMatching(/^\d+ \/ 1200 words$/), "Saved"]);
   await shot(page, "layout-zen");
+  await openMore(page);
   await page.getByRole("button", { name: "Zen", exact: true }).click();
   evidence.zen = bar;
 
@@ -156,7 +162,8 @@ await withStudio("layout", async ({ origin, page: open, cli, json, shot, evidenc
     const columns = await sized
       .locator(".workspace")
       .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
-    expect(columns).toBe(width < 1000 ? 1 : 2);
+    expect(columns).toBe(1);
+    await openMore(sized);
     for (const name of ["Undo operation", "Share"]) {
       const box = await sized.getByRole("button", { name, exact: true }).boundingBox();
       expect(box!.height).toBeLessThan(40);

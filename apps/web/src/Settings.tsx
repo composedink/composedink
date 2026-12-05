@@ -56,3 +56,79 @@ export function TitleField({
     </div>
   );
 }
+
+export function ReadingSettings({
+  text,
+  reading,
+  fields,
+  blocked,
+  onEdit,
+  onUndo,
+  onSource,
+}: {
+  text: string;
+  reading: Partial<Record<Field, string | number>>;
+  fields: readonly Field[];
+  blocked: boolean;
+  onEdit: (field: Field, value: string | number) => void;
+  onUndo: (redo: boolean) => void;
+  onSource: () => void;
+}) {
+  const title = frontmatterValues(text).title;
+  return (
+    <section
+      className="reading-settings"
+      aria-label="Post settings"
+      onKeyDown={(event) => {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+          event.preventDefault();
+          onUndo(event.shiftKey);
+        }
+      }}
+    >
+      <h2>Reading settings</h2>
+      {(["title", "reader", "medium", "budget"] as const).map((field) => {
+        const value =
+          field === "title" ? (typeof title === "string" ? title : "") : (reading[field] ?? "");
+        const disabled = blocked || !fields.includes(field);
+        return (
+          <label className="field" key={field}>
+            <span>{field[0].toUpperCase() + field.slice(1)}</span>
+            {field === "medium" ? (
+              <select
+                aria-label="Medium"
+                disabled={disabled}
+                value={value}
+                onChange={(e) => onEdit(field, e.target.value)}
+              >
+                {["phone", "screen", "web"].map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            ) : (
+              <input
+                aria-label={
+                  field === "title" ? "Post title setting" : field[0].toUpperCase() + field.slice(1)
+                }
+                type={field === "budget" ? "number" : "text"}
+                min={field === "budget" ? 1 : undefined}
+                disabled={disabled}
+                title={
+                  disabled
+                    ? "This setting is stored in the kind's metadata, or the settings block needs fixing."
+                    : undefined
+                }
+                value={value}
+                onChange={(e) => {
+                  if (field !== "budget" || e.target.valueAsNumber > 0)
+                    onEdit(field, field === "budget" ? e.target.valueAsNumber : e.target.value);
+                }}
+              />
+            )}
+          </label>
+        );
+      })}
+      <button onClick={onSource}>Edit source settings</button>
+    </section>
+  );
+}

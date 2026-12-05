@@ -1,3 +1,4 @@
+import { openMore, selectText } from "./harness.ts";
 import { chromium, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
@@ -53,7 +54,7 @@ try {
   await editor.press("ControlOrMeta+.");
   await expect(page.locator(".cm-dim")).toHaveCount(1);
   // Mod-Shift-. toggles zen and leaves dim alone; Mod-. stays with dim.
-  const zen = page.getByRole("button", { name: "Zen", exact: true });
+  const zen = page.locator(".zen-toggle");
   await editor.press("ControlOrMeta+Shift+Period");
   await expect(zen).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".cm-dim")).toHaveCount(1);
@@ -61,6 +62,7 @@ try {
   await expect(zen).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator(".cm-dim")).toHaveCount(1);
   expect(JSON.parse(cli("cat", "editor", "--json")).dim).toHaveLength(1);
+  await openMore(page);
   await page.getByRole("button", { name: "Undo operation", exact: true }).click();
   await expect(page.locator(".cm-dim")).toHaveCount(0);
   await editor.press("ControlOrMeta+a");
@@ -79,6 +81,7 @@ try {
   );
   // Plan 18: the aside counts alternatives; the widget above the range flips them in place.
   await expect(page.getByTestId("alt-count")).toHaveText("1 alternative in this post");
+  await openMore(page);
   await page
     .getByRole("region", { name: "Alternatives" })
     .getByRole("button", { name: "Next" })
@@ -106,8 +109,10 @@ try {
       console.log(await page.locator("body").innerText());
       throw e;
     });
+  await openMore(page);
   await page.getByRole("button", { name: "Undo operation", exact: true }).click();
   await expect(page.getByTestId("alt-count")).toHaveText("1 alternative in this post");
+  await openMore(page);
   await page
     .getByRole("region", { name: "Alternatives" })
     .getByRole("button", { name: "Next" })
@@ -115,10 +120,12 @@ try {
   await editor.focus();
   await editor.press("ControlOrMeta+Shift+Enter");
   await expect(page.getByTestId("alt-count")).toHaveCount(0);
-  await editor.press("ControlOrMeta+a");
+  await openMore(page);
+  await selectText(page, JSON.parse(cli("cat", "editor", "--json")).text);
   await page.getByRole("button", { name: "Stash selection", exact: true }).click();
   await expect(editor).toHaveText("");
   await expect(page.locator(".stash-item")).toHaveCount(1);
+  await openMore(page);
   await page.getByRole("button", { name: "Undo operation", exact: true }).click();
   await expect(editor)
     .toContainText("First sentence.Agent sentence.")
@@ -129,8 +136,9 @@ try {
   await expect(page.locator(".stash-item")).toHaveCount(0);
   // Focus is on Undo operation: click back into the text before selecting it (plan 18 enables
   // Stash selection only with a selection).
-  await editor.click();
-  await editor.press("ControlOrMeta+a");
+  await editor.focus();
+  await openMore(page);
+  await selectText(page, JSON.parse(cli("cat", "editor", "--json")).text);
   await page.getByRole("button", { name: "Stash selection", exact: true }).click();
   await expect(page.locator(".stash-item")).toHaveCount(1);
   await page.locator(".stash-item").getByRole("button", { name: "Insert", exact: true }).click();
@@ -140,6 +148,7 @@ try {
       console.log(await page.locator("body").innerText());
       throw e;
     });
+  await openMore(page);
   await page.getByRole("button", { name: "Undo operation", exact: true }).click();
   await expect(page.locator(".stash-item")).toHaveCount(1);
   await page.locator(".stash-item").getByRole("button", { name: "Insert", exact: true }).click();
@@ -169,6 +178,7 @@ try {
     "Crossing replacement.",
   );
   await expect(page.getByTestId("alt-count")).toHaveText("1 alternative in this post");
+  await openMore(page);
   await page
     .getByRole("region", { name: "Alternatives" })
     .getByRole("button", { name: "Next" })

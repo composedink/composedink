@@ -77,6 +77,8 @@ await withStudio("home", async ({ origin, page: open, cli, json, shot, evidence 
   await shot(page, "home-list");
   await rows.nth(1).getByRole("link").click();
   await page.waitForURL(/\?doc=week-45-shipped-the-list$/);
+  await expect(page.locator(".cm-content")).toBeVisible();
+  await page.keyboard.press("F6");
   await page.getByRole("link", { name: "All posts" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Posts" })).toBeVisible();
   evidence.listNewestFirst = true;

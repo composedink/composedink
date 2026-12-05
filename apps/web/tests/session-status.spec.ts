@@ -1,3 +1,4 @@
+import { openMore } from "./harness.ts";
 import { chromium, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
@@ -41,20 +42,26 @@ try {
   const session = page.getByTestId("session");
   await expect(session).toHaveCount(1);
   await expect(session).toContainText("Not signed in · Sign in");
-  await expect(page.locator("footer.statusbar").getByTestId("session")).toHaveCount(0);
+  await expect(page.locator("footer.writing-line").getByTestId("session")).toHaveCount(0);
   // A home that never signed in has no server to name: pair it from a signed-in device.
+  await openMore(page);
   await session.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("dialog", { name: "Sign in" })).toContainText(
     "composed devices pair",
   );
-  // Zen hides the column and panels but keeps the session, like the save state.
+  await page.keyboard.press("Escape");
+  // The session remains available under More while zen keeps the page quiet.
+  await openMore(page);
   await page.getByRole("button", { name: "Zen" }).click();
-  await expect(page.getByRole("button", { name: "Zen" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".zen-toggle")).toHaveAttribute("aria-pressed", "true");
+  await openMore(page);
   await expect(session).toBeVisible();
+  await openMore(page);
   await page.getByRole("button", { name: "Zen" }).click();
   // After logout or revocation session.json keeps the server, and the command names it.
   await writeFile(join(home, "session.json"), JSON.stringify({ server: "https://example.test" }));
   await page.reload();
+  await openMore(page);
   await page.getByTestId("session").getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("dialog", { name: "Sign in" })).toContainText(
     "composed login https://example.test",

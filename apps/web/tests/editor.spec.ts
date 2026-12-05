@@ -1,3 +1,4 @@
+import { openMore } from "./harness.ts";
 import { chromium, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
@@ -93,6 +94,7 @@ try {
   await expect(editor).not.toContainText("Local");
   await expect(page.getByRole("status")).toHaveText("Saved");
   results.keystrokeUndo = true;
+  await openMore(page);
   await page.getByText("Developer actions", { exact: true }).click();
   await page.getByRole("combobox", { name: "Action" }).selectOption("deps.add");
   await page.getByLabel("Input (JSON)").fill(
@@ -115,12 +117,14 @@ try {
   expect(JSON.parse(cli("cat", "editor", "--json")).text).toContain("offline 🐈");
   results.reconnectDurableAck = true;
   await expect(page.getByTestId("deps")).toContainText("Card");
+  await openMore(page);
   await page.getByRole("button", { name: "Undo operation" }).click();
   await expect(page.getByTestId("deps")).not.toContainText("Human");
   await expect(page.getByTestId("deps")).toContainText("Card");
   expect(JSON.parse(cli("cat", "editor", "--json")).text).toContain("offline 🐈");
   results.operationUndoIsolation = true;
   results.operationUndoAfterReconnect = true;
+  await openMore(page);
   await page.getByRole("button", { name: "Undo operation" }).click();
   await expect(page.getByRole("alert")).toHaveAttribute("data-code", "NothingToUndo");
   results.remoteOpsExcluded = true;

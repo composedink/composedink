@@ -1,15 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
 import type { Alt } from "./editor/alternatives";
 import { selectionNow } from "./editor/selection";
-import {
-  anchorTop,
-  authorName,
-  authorTag,
-  stack,
-  type FeedbackRequest,
-  type Thread,
-} from "./editor/threads";
+import { authorName, authorTag, type FeedbackRequest, type Thread } from "./editor/threads";
 import type { EditorTransport } from "./editor/transport";
 import { describe, Notice, type NoticeContent } from "./Notice";
 
@@ -60,20 +54,21 @@ export function CommentComposer({
   hasSelection,
   onOpened,
   onDraft,
+  replyLine,
 }: Common & {
+  trigger?: number;
   hasSelection: boolean;
   onOpened: (thread: string) => void;
-  trigger?: number;
-  /** Whether a comment is being written: the comment column makes room while it is. */
   onDraft?: (open: boolean) => void;
+  replyLine?: HTMLElement | null;
 }) {
   const [draft, setDraftState] = useState<{ base: string; quote: string }>();
-  const setDraft = (next: { base: string; quote: string } | undefined) => {
+  const [text, setText] = useState("");
+  const { shown, fail, clear } = useNotice();
+  const setDraft = (next: typeof draft) => {
     setDraftState(next);
     onDraft?.(next !== undefined);
   };
-  const [text, setText] = useState("");
-  const { shown, fail, clear } = useNotice();
   const openDraft = () => {
     if (!view || !transport) return;
     const at = selectionNow(view, transport.doc);
@@ -84,51 +79,57 @@ export function CommentComposer({
   useEffect(() => {
     if (trigger) openDraft();
   }, [trigger]);
+  const composer = draft && (
+    <form
+      aria-label="New comment"
+      className="comment-input"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!transport || !text.trim()) return;
+        void transport
+          .operation("thread.open", {
+            id,
+            base: draft.base,
+            quote: draft.quote,
+            text,
+            request: crypto.randomUUID(),
+          })
+          .then((result) => {
+            setDraft(undefined);
+            clear();
+            if (result && typeof result === "object" && "thread" in result)
+              onOpened(String(result.thread));
+          })
+          .catch(fail);
+      }}
+    >
+      <label htmlFor="comment-text">Comment</label>
+      <input
+        id="comment-text"
+        aria-label="Comment text"
+        value={text}
+        autoFocus
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button>Post comment</button>
+      <button type="button" onClick={() => setDraft(undefined)}>
+        Discard
+      </button>
+    </form>
+  );
   return (
     <div className="comment-composer">
-      <button
-        disabled={!hasSelection}
-        title={hasSelection ? "Comment on the selected text" : "Select text to comment on it"}
-        onClick={openDraft}
-      >
-        Comment
-      </button>
-      {draft && (
-        <form
-          aria-label="New comment"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!transport || !text.trim()) return;
-            void transport
-              .operation("thread.open", {
-                id,
-                base: draft.base,
-                quote: draft.quote,
-                text,
-                request: crypto.randomUUID(),
-              })
-              .then((result) => {
-                setDraft(undefined);
-                clear();
-                if (result && typeof result === "object" && "thread" in result)
-                  onOpened(String(result.thread));
-              })
-              .catch(fail);
-          }}
+      {!draft && (
+        <button
+          disabled={!hasSelection}
+          title={hasSelection ? "Comment on the selected text" : "Select text to comment on it"}
+          onClick={openDraft}
         >
-          <blockquote>{draft.quote}</blockquote>
-          <textarea
-            aria-label="Comment text"
-            value={text}
-            autoFocus
-            onChange={(e) => setText(e.target.value)}
-          />
-          <button>Post comment</button>
-          <button type="button" onClick={() => setDraft(undefined)}>
-            Discard
-          </button>
-        </form>
+          Comment
+        </button>
       )}
+      {draft && <blockquote>{draft.quote}</blockquote>}
+      {replyLine && composer ? createPortal(composer, replyLine) : composer}
       {shown}
     </div>
   );
@@ -144,7 +145,7 @@ function ThreadCard({
   onActivate,
   onGo,
   style,
-  measure,
+  replyLine,
 }: Omit<Common, "view"> & {
   thread: Thread;
   active: boolean;
@@ -153,31 +154,17 @@ function ThreadCard({
   onActivate: () => void;
   onGo?: () => void;
   style?: React.CSSProperties;
-  measure?: (element: HTMLElement | null) => void;
+  replyLine?: HTMLElement | null;
 }) {
   const [reply, setReply] = useState("");
   const { shown, fail, clear } = useNotice();
-  return (
-    <article
-      ref={measure}
-      className={active ? "thread active" : "thread"}
-      data-thread={thread.thread}
-      data-state={thread.state}
-      style={style}
-      onClick={onActivate}
-    >
-      {question && <p className="thread-question">Q: {question}</p>}
-      {quote && <blockquote>{quote}</blockquote>}
-      {thread.messages.map((m, i) => {
-        const tag = authorTag(m.by);
-        return (
-          <p className="message" key={i}>
-            <strong>{authorName(m.by)}</strong>
-            {tag && <span className="author-tag"> {tag}</span>} {m.text}
-          </p>
-        );
-      })}
+  useEffect(() => {
+    replyLine?.querySelector<HTMLInputElement>("input")?.focus();
+  }, [replyLine, thread.thread]);
+  const controls = (
+    <div className="thread-controls">
       <form
+        className="reply-input"
         onSubmit={(event) => {
           event.preventDefault();
           if (!transport || !reply.trim()) return;
@@ -190,7 +177,11 @@ function ThreadCard({
             .catch(fail);
         }}
       >
+        <label htmlFor={`reply-${thread.thread}`}>
+          Reply to {authorName(thread.messages[0]?.by ?? { kind: "human" })}
+        </label>
         <input
+          id={`reply-${thread.thread}`}
           aria-label="Reply"
           value={reply}
           placeholder="Reply"
@@ -216,14 +207,36 @@ function ThreadCard({
           </button>
         )}
       </div>
+    </div>
+  );
+  return (
+    <article
+      className={active ? "thread active" : "thread"}
+      data-thread={thread.thread}
+      data-state={thread.state}
+      style={style}
+      onClick={onActivate}
+    >
+      {question && <p className="thread-question">Q: {question}</p>}
+      {quote && <blockquote>{quote}</blockquote>}
+      {thread.messages.map((m, i) => {
+        const tag = authorTag(m.by);
+        return (
+          <p className="message" key={i}>
+            <strong>{authorName(m.by)}</strong>
+            {tag && <span className="author-tag"> {tag}</span>} {m.text}
+          </p>
+        );
+      })}
+      {replyLine ? createPortal(controls, replyLine) : controls}
       {shown}
     </article>
   );
 }
 
 /**
- * Right-hand comments aligned to live anchors (CodeMirror measurement), stacked on collision;
- * detached threads list at the bottom with no source highlight.
+ * One conversation at a time in the sheet, with replies rendered into the bottom line.
+ * Detached conversations remain reachable through the same navigation.
  */
 export function ThreadColumn({
   id,
@@ -234,94 +247,79 @@ export function ThreadColumn({
   filter,
   active,
   onActive,
+  replyLine,
 }: Common & {
   threads: Thread[];
   requests: FeedbackRequest[];
   filter: ThreadFilter;
   active: string | null;
   onActive: (thread: string) => void;
+  replyLine?: HTMLElement | null;
 }) {
-  const box = useRef<HTMLDivElement>(null);
-  const cards = useRef(new Map<string, HTMLElement>());
-  const [tops, setTops] = useState<Record<string, number>>({});
-  const [height, setHeight] = useState(0);
-  const shown = shownThreads(threads, filter);
-  const detached = threads.filter((t) => t.state === "detached");
+  const candidates = [
+    ...shownThreads(threads, filter),
+    ...threads.filter((t) => t.state === "detached"),
+  ];
+  const current = candidates.find((t) => t.thread === active) ?? candidates[0];
+  const index = current ? candidates.indexOf(current) : 0;
   const questions = new Map(requests.flatMap((r) => r.questions.map((q) => [q.id, q.text])));
-  // Runs after every render: PostEditor re-renders on edits, scrolling, wrapping and resize.
-  useLayoutEffect(() => {
-    if (!view || !box.current) return;
-    const origin = box.current.getBoundingClientRect().top;
-    const items = shown
-      .map((t) => ({
-        id: t.thread,
-        anchor: anchorTop(view, t.from!) - origin,
-        height: cards.current.get(t.thread)?.offsetHeight ?? 0,
-      }))
-      .sort((a, b) => a.anchor - b.anchor);
-    const next = Object.fromEntries(stack(items));
-    const bottom = Math.max(
-      view.dom.getBoundingClientRect().height,
-      ...items.map((i) => next[i.id] + i.height),
-    );
-    if (JSON.stringify(next) !== JSON.stringify(tops)) setTops(next);
-    if (bottom !== height) setHeight(bottom);
-  });
   const go = (t: Thread) => {
     if (!view || t.from === null) return;
-    onActive(t.thread);
     view.dispatch({
       selection: { anchor: t.from, head: t.to ?? t.from },
       effects: EditorView.scrollIntoView(t.from, { y: "center" }),
     });
     view.focus();
   };
-  const card = (t: Thread, anchored: boolean) => (
-    <ThreadCard
-      key={t.thread}
-      id={id}
-      thread={t}
-      transport={transport}
-      active={active === t.thread}
-      question={t.question ? (questions.get(t.question) ?? t.question) : undefined}
-      quote={
-        anchored && view && t.from !== null && t.to !== null
-          ? view.state.sliceDoc(t.from, Math.min(t.to, t.from + 120))
-          : ""
-      }
-      onActivate={() => onActive(t.thread)}
-      onGo={anchored ? () => go(t) : undefined}
-      style={anchored ? { top: tops[t.thread] ?? 0 } : undefined}
-      measure={
-        anchored
-          ? (element) => {
-              if (element) cards.current.set(t.thread, element);
-              else cards.current.delete(t.thread);
-            }
-          : undefined
-      }
-    />
-  );
   return (
-    <aside className="thread-column" aria-label="Comments">
-      <div className="thread-anchored" ref={box} style={{ height }}>
-        {shown.map((t) => card(t, true))}
-      </div>
-
-      {detached.length > 0 && (
-        <section aria-label="Detached comments" className="thread-detached">
-          <h3>Detached</h3>
-          <p>The text these comments were on was deleted.</p>
-          {detached.map((t) => card(t, false))}
-        </section>
+    <section className="thread-column" aria-label="Comments">
+      {candidates.length > 1 && (
+        <nav aria-label="Comment navigation">
+          <button
+            onClick={() =>
+              onActive(candidates[(index + candidates.length - 1) % candidates.length].thread)
+            }
+          >
+            Previous comment
+          </button>
+          <span>
+            {index + 1} of {candidates.length}
+          </span>
+          <button onClick={() => onActive(candidates[(index + 1) % candidates.length].thread)}>
+            Next comment
+          </button>
+        </nav>
       )}
-    </aside>
+      {current ? (
+        <ThreadCard
+          id={id}
+          thread={current}
+          transport={transport}
+          active={true}
+          replyLine={replyLine}
+          question={
+            current.question ? (questions.get(current.question) ?? current.question) : undefined
+          }
+          quote={
+            current.from !== null && current.to !== null && view
+              ? view.state.sliceDoc(current.from, Math.min(current.to, current.from + 120))
+              : ""
+          }
+          onActivate={() => onActive(current.thread)}
+          onGo={current.from === null ? undefined : () => go(current)}
+        />
+      ) : (
+        <p className="muted">No comments to show.</p>
+      )}
+      {current?.state === "detached" && <p>The text this comment was on was deleted.</p>}
+    </section>
   );
 }
 
 /** Directed questions to the model; answers group by question, linking notes and rewrites. */
 export function FeedbackPanel({
   trigger = 0,
+  onAlternative,
   id,
   view,
   transport,
@@ -332,6 +330,7 @@ export function FeedbackPanel({
   onThread,
 }: Common & {
   kind: string;
+  onAlternative?: () => void;
   trigger?: number;
   requests: FeedbackRequest[];
   threads: Thread[];
@@ -385,6 +384,7 @@ export function FeedbackPanel({
       });
   };
   const showAlt = (alt: Alt) => {
+    onAlternative?.();
     if (!view) return;
     view.dispatch({
       selection: { anchor: alt.from },
@@ -405,6 +405,7 @@ export function FeedbackPanel({
             <div className="question-field" key={i}>
               <textarea
                 aria-label={`Question ${i + 1}`}
+                autoFocus={i === 0}
                 value={q}
                 onChange={(e) =>
                   setQuestions(questions.map((v, j) => (j === i ? e.target.value : v)))

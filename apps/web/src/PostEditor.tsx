@@ -1,3 +1,6 @@
+import { useQuietChrome } from "./useQuietChrome";
+import { ReviewLine } from "./ReviewLine";
+import { setReviewNote, reviewMark } from "./editor/diagnostics";
 import { selectionBar } from "./editor/selection-bar";
 import { rewriteKeys, rewriteSelection } from "./editor/rewrite";
 import { lintFeedback, lintBase, type Measured } from "./editor/lint";
@@ -10,14 +13,20 @@ import { dimControls } from "./editor/dim";
 import { readZen, writeZen, zenKeys } from "./editor/zen";
 import { frontmatterFold, settingsEdit, unfold } from "./editor/frontmatter";
 import { undoTyping, redoTyping } from "./editor/sync";
-import { TitleField, type Field } from "./Settings";
+import { TitleField, ReadingSettings, type Field } from "./Settings";
 import { describe, Notice, type NoticeContent } from "./Notice";
 import { SignInState } from "./Account";
 import { Shortcuts } from "./Shortcuts";
 import { kindName } from "./NewPost";
 import { selection as captureSelection } from "./editor/selection";
 import { alternativeKeys, type Alt } from "./editor/alternatives";
-import { alternativeWidget, setAlternatives, type AltAction } from "./editor/alternative-widget";
+import {
+  alternativeWidget,
+  setAlternatives,
+  writeAnotherVersion,
+  sliderScope,
+  type AltAction,
+} from "./editor/alternative-widget";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { EditorView } from "@codemirror/view";
 import { LoroDoc } from "loro-crdt";
@@ -90,7 +99,13 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
   const liveAlts = useRef<Alt[]>([]);
   const [status, setStatus] = useState<SaveState>("Connecting");
   const [session, setSession] = useState<Session>();
-  const [sharing, setSharing] = useState(false);
+  const [surface, setSurface] = useState<"rest" | "review" | "comments" | "more" | "ask" | "share">(
+    "rest",
+  );
+  const closeSurface = () => setSurface("rest");
+  const [replyLine, setReplyLine] = useState<HTMLDivElement | null>(null);
+  const [selectionWords, setSelectionWords] = useState(0);
+  const [settingFields, setSettingFields] = useState<Field[]>(["title"]);
   const [inspection, setInspection] = useState<Inspection>();
   const [previewDiagnostics, setPreviewDiagnostics] = useState<unknown>();
   // One failure, once, beside the control that failed; `page` is for operations with no control.
@@ -116,6 +131,35 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
   const [preview, setPreview] = useState("");
   const [zen, setZen] = useState(readZen);
   const zenNow = useRef(zen);
+  const chrome = useQuietChrome(zen, closeSurface);
+  const closeChrome = () => {
+    closeSurface();
+    requestAnimationFrame(() =>
+      chrome.main.current
+        ?.querySelector<HTMLElement>(".writing-line a:not([hidden]), .writing-line button")
+        ?.focus(),
+    );
+  };
+  useEffect(() => {
+    if (surface !== "more" && surface !== "ask" && surface !== "share" && surface !== "comments")
+      return;
+    const labels = { more: "More", ask: "Ask", share: "Share sheet", comments: "Comment sheet" };
+    const frame = requestAnimationFrame(() => {
+      const sheet = chrome.main.current?.querySelector<HTMLElement>(
+        `section[aria-label="${labels[surface]}"]`,
+      );
+      const target =
+        (surface === "comments"
+          ? chrome.main.current?.querySelector<HTMLElement>(".reply-line input")
+          : null) ??
+        sheet?.querySelector<HTMLElement>(
+          "input:not(:disabled),textarea:not(:disabled),select:not(:disabled)",
+        ) ??
+        sheet?.querySelector<HTMLElement>("button");
+      target?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [surface]);
   const [source, setSource] = useState("");
   const [reading, setReading] = useState<Partial<Record<Field, string | number>>>({});
   const [kind, setKind] = useState<{ kind: string; warnings: string[] }>();
@@ -126,10 +170,9 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
   const filterNow = useRef(filter);
   const [active, setActive] = useState<string | null>(null);
   const activeNow = useRef(active);
-  // Bumped on edits, scrolling, wrapping and resize so the comment column re-measures.
-  const [, setLayout] = useState(0);
   const [hasSelection, setHasSelection] = useState(false);
   const toggleZen = () => {
+    setSurface("rest");
     zenNow.current = !zenNow.current;
     writeZen(zenNow.current);
     setZen(zenNow.current);
@@ -137,18 +180,18 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
   useEffect(() => {
     feedback.current?.setZen(zen);
   }, [zen]);
-  // Highlights follow the filter, the active thread and zen; the column hides in zen while
-  // threads and reviews keep syncing underneath.
+  // Threads keep syncing while the sheet is closed or zen hides their marks.
   useEffect(() => {
     filterNow.current = filter;
     activeNow.current = active;
     editorView.current?.dispatch({});
   }, [filter, active, zen]);
   useEffect(() => {
-    if (!active) return;
-    document
-      .querySelector(`.thread[data-thread="${CSS.escape(active)}"]`)
-      ?.scrollIntoView({ block: "nearest" });
+    const thread = liveThreads.current.find((t) => t.thread === active);
+    if (thread?.from !== null && thread?.from !== undefined)
+      editorView.current?.dispatch({
+        effects: EditorView.scrollIntoView(thread.from, { y: "center" }),
+      });
   }, [active]);
   // Written, never read at startup: the desktop smoke reads the last-opened slug from here.
   useEffect(() => localStorage.setItem("composed.selectedDocument", id), [id]);
@@ -174,8 +217,6 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
       setThreads(liveThreads.current);
       setRequests(readRequests(doc));
     };
-    const relayout = () => setLayout((n) => n + 1);
-    window.addEventListener("resize", relayout);
     const rewrite = (v: EditorView) => {
       if (rewriteAbort.current) return;
       const controller = new AbortController();
@@ -227,6 +268,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
         if (!view && parent.current)
           view = sourceEditor(parent.current, doc, [
             lint.extension,
+            reviewMark,
             frontmatterFold,
             zenKeys(toggleZen),
             rewriteKeys(rewrite),
@@ -235,8 +277,14 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
               (action, v) => {
                 if (action === "suggest") rewrite(v);
                 if (action === "dim") toggleDim(v);
-                if (action === "comment") setCommentTrigger((n) => n + 1);
-                if (action === "ask") setAskTrigger((n) => n + 1);
+                if (action === "comment") {
+                  setSurface("comments");
+                  setCommentTrigger((n) => n + 1);
+                }
+                if (action === "ask") {
+                  setSurface("ask");
+                  setAskTrigger((n) => n + 1);
+                }
               },
               async (v, text) => {
                 const at = await captureSelection(v, connection);
@@ -249,13 +297,16 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
               },
             ),
             alternativeWidget(
-              (alt, action) => altOperation(connection, alt, action),
+              (alt, action) => altOperation(connection, alt, action).then(clear("alternative")),
               (alt, text) =>
-                connection.operation("alt.add", { doc: id, alt, text, by: { kind: "human" } }),
+                connection
+                  .operation("alt.add", { doc: id, alt, text, by: { kind: "human" } })
+                  .then(clear("alternative")),
               (alt, writing) => {
                 setCurrentAlt(alt);
                 setWritingVersion(writing);
               },
+              fail("alternative"),
             ),
             threadHighlights(() => ({
               shown: zenNow.current ? [] : shownThreads(liveThreads.current, filterNow.current),
@@ -266,10 +317,12 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
                 const id = (event.target as HTMLElement)
                   .closest("[data-thread]")
                   ?.getAttribute("data-thread");
-                if (id) setActive(id);
+                if (id) {
+                  setActive(id);
+                  setSurface("comments");
+                }
                 return false;
               },
-              scroll: relayout,
             }),
             alternativeKeys(
               () => liveAlts.current,
@@ -284,9 +337,10 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
             EditorView.updateListener.of((update) => {
               // Anchors resolve on this replica, so comments follow typing before acknowledgement.
               if (update.docChanged) refreshThreads();
-              if (update.docChanged || update.geometryChanged || update.viewportChanged) relayout();
               const { from, to } = update.state.selection.main;
               setHasSelection(from !== to);
+              if (from !== to) chrome.revealSelection();
+              setSelectionWords(bodyWords(update.state.sliceDoc(from, to)));
               // The editor's own selection (UTF-16 offsets), for specs that wait on it.
               parent.current?.setAttribute("data-selection", `${from}-${to}`);
             }),
@@ -296,7 +350,6 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
         liveAlts.current = valid;
         setAlts(valid);
         view?.dispatch({ effects: setAlternatives.of(valid) });
-        relayout();
         const source = doc.getText("mdx").toString();
         setSource(source);
         const front = frontmatterValues(source).title;
@@ -398,7 +451,6 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
     );
     transport.current = connection;
     return () => {
-      window.removeEventListener("resize", relayout);
       clearTimeout(timer);
       rewriteAbort.current?.abort();
       connection.destroy();
@@ -414,8 +466,6 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
   const budget = typeof reading.budget === "number" ? reading.budget : undefined;
   const over = budget ? words - budget : 0;
   const problem = frontmatterProblem(source);
-  // The comment column takes space only once there is something to show in it.
-  const showComments = !zen && (threads.length > 0 || composing);
   const editSetting = (field: Field, value: string | number) => {
     const v = editorView.current;
     if (!v) return;
@@ -427,6 +477,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
   };
   // Offsets are only valid at the base they were measured at; never select unrelated prose.
   const jump = (sentence: { from: number; to: number }, base: string) => {
+    setSurface("rest");
     const v = editorView.current,
       c = transport.current;
     if (!v || !c || lintBase(c.doc) !== base || sentence.to > v.state.doc.length) return;
@@ -438,6 +489,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
   };
   // The caret moves to the next alternative after it (wrapping), where the widget appears.
   const nextAlternative = () => {
+    setSurface("rest");
     const v = editorView.current;
     if (!v || !alts.length) return;
     const head = v.state.selection.main.head;
@@ -496,40 +548,97 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
     previewUrl && !/^https?:\/\//.test(previewUrl)
       ? `Start the address with http:// or https://, for example http://${previewUrl.replace(/^\/+/, "")}`
       : undefined;
+  useEffect(() => {
+    if (surface !== "more" || !transport.current || !kind) return;
+    void transport.current
+      .operation("kind.read", { kind: kind.kind })
+      .then((result) => {
+        if (
+          !result ||
+          typeof result !== "object" ||
+          !("files" in result) ||
+          !result.files ||
+          typeof result.files !== "object" ||
+          !("kind.json" in result.files) ||
+          typeof result.files["kind.json"] !== "string"
+        )
+          return;
+        const config: unknown = JSON.parse(result.files["kind.json"]);
+        if (
+          config &&
+          typeof config === "object" &&
+          "frontmatter" in config &&
+          Array.isArray(config.frontmatter)
+        )
+          setSettingFields([
+            "title",
+            ...(["reader", "medium", "budget"] as const).filter(
+              (field) => Array.isArray(config.frontmatter) && config.frontmatter.includes(field),
+            ),
+          ]);
+      })
+      .catch(fail("page"));
+  }, [surface, kind?.kind]);
+  const reviewCurrent = (note: Diagnostic | null) => {
+    const view = editorView.current;
+    if (!view) return;
+    const valid =
+      note && transport.current && lintBase(transport.current.doc) === diagnosticBase.current
+        ? note
+        : null;
+    view.dispatch({
+      effects: [
+        setReviewNote.of(valid),
+        ...(valid ? [EditorView.scrollIntoView(valid.from, { y: "center" })] : []),
+      ],
+    });
+  };
+  const dimNote = (note: Diagnostic) => {
+    const connection = transport.current;
+    if (!connection || lintBase(connection.doc) !== diagnosticBase.current) return;
+    void connection
+      .operation("ghost.set", {
+        doc: id,
+        at: { base: diagnosticBase.current, view: "full", from: note.from, to: note.to },
+        dim: true,
+      })
+      .catch(fail("feedback"));
+  };
+  const undoSetting = (redo: boolean) => {
+    const doc = transport.current?.doc;
+    if (doc) void (redo ? redoTyping(doc) : undoTyping(doc));
+  };
+  const selectSurface = (next: typeof surface) => {
+    setSurface(next);
+    if (next === "comments" && !active) setActive(shownThreads(threads, filter)[0]?.thread ?? null);
+  };
+  const contextualAlt = currentAlt && !chrome.typing && !zen ? currentAlt : null;
+  const showSummary =
+    surface !== "comments" &&
+    surface !== "review" &&
+    !(surface === "rest" && (contextualAlt || hasSelection));
   return (
-    <main className={zen ? "editor zen" : "editor"}>
-      <header className="editor-header">
-        <a className="back" href="/">
-          <svg viewBox="0 0 16 16" aria-hidden="true" width="14" height="14">
-            <path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.75" />
-          </svg>
-          All posts
-        </a>
-        {/* The page heading for the outline; the writer edits the title in the writing area. */}
-        <h1 className="sr-only" title={id}>
-          {title}
-        </h1>
-        <div className="header-actions">
-          <button
-            onClick={() =>
-              void transport.current?.undoOperation().then(clear("page"), fail("page"))
-            }
-          >
-            Undo operation
-          </button>
-          <ShareButton
-            session={session}
-            open={sharing}
-            onToggle={() => setSharing((open) => !open)}
-          />
-          <SignInState session={session} />
-        </div>
-      </header>
-      {notice("page", "page-notice")}
-      {sharing && session?.signedIn && !zen && <SharePanel id={id} transport={transport.current} />}
+    <main
+      ref={chrome.main}
+      className={`editor quiet${zen ? " zen" : ""}${surface === "review" ? " reviewing" : ""}`}
+      data-awake={
+        chrome.awake ||
+        surface !== "rest" ||
+        !!contextualAlt ||
+        (!zen && hasSelection && !chrome.typing)
+      }
+      data-typing={chrome.typing}
+      onPointerMove={chrome.onPointerMove}
+      onFocusCapture={chrome.onFocusCapture}
+      onKeyDownCapture={chrome.onKeyDownCapture}
+      onBeforeInputCapture={chrome.onBeforeInputCapture}
+    >
+      <h1 className="sr-only" title={id}>
+        {title}
+      </h1>
       <div className="workspace">
         <section className="writing" aria-label="Writing">
-          <div className={showComments ? "source-row with-comments" : "source-row"}>
+          <div className="source-row">
             <div className="editor-column">
               <TitleField
                 text={source}
@@ -540,33 +649,97 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
                   if (doc) void (redo ? redoTyping(doc) : undoTyping(doc));
                 }}
               />
-              <div className="writing-tools" hidden={zen}>
-                <FeedbackPanel
-                  trigger={askTrigger}
-                  id={id}
-                  view={editorView.current}
-                  transport={transport.current}
-                  kind={kind?.kind ?? "post"}
-                  requests={requests}
-                  threads={threads}
-                  alts={alts}
-                  onThread={(thread) => {
-                    const target = threads.find((t) => t.thread === thread);
-                    if (target?.state === "resolved" && filter === "open") setFilter("all");
-                    setActive(thread);
-                  }}
-                />
-              </div>
-              {rewriting && (
-                <p className="working">
-                  Rewriting selection…{" "}
-                  <button onClick={() => rewriteAbort.current?.abort()}>Cancel rewrite</button>
-                </p>
-              )}
-              {notice("rewrite")}
               <div className="source-editor" ref={parent} />
             </div>
-            {showComments && (
+          </div>
+        </section>
+      </div>
+      <div className="quiet-chrome">
+        <div className="surface-notices">
+          {notice("page")}
+          {notice("rewrite")}
+          {notice("alternative")}
+          {surface !== "more" && notice("feedback")}
+          {problem && (
+            <Notice
+              className="settings-problem"
+              notice={{
+                code: "SettingsMalformed",
+                title: `The post's settings block is malformed (line ${problem.line}): ${problem.message}`,
+                detail:
+                  "Words, rhythm and feedback still read the body; the settings are ignored until the block is fixed.",
+              }}
+              actions={
+                <button
+                  type="button"
+                  onClick={() => editorView.current && unfold(editorView.current)}
+                >
+                  Unfold
+                </button>
+              }
+            />
+          )}
+          {rewriting && (
+            <p className="working">
+              Rewriting selection…{" "}
+              <button onClick={() => rewriteAbort.current?.abort()}>Cancel rewrite</button>
+            </p>
+          )}
+        </div>
+        {surface === "share" && session?.signedIn && (
+          <section className="surface-sheet" aria-label="Share sheet">
+            <button className="sheet-close" onClick={closeChrome}>
+              Close
+            </button>
+            <SharePanel id={id} transport={transport.current} />
+          </section>
+        )}
+        {
+          <section className="surface-sheet" aria-label="Ask" hidden={surface !== "ask"}>
+            <button className="sheet-close" onClick={closeChrome}>
+              Done
+            </button>
+            <FeedbackPanel
+              trigger={askTrigger}
+              onAlternative={closeSurface}
+              id={id}
+              view={editorView.current}
+              transport={transport.current}
+              kind={kind?.kind ?? "post"}
+              requests={requests}
+              threads={threads}
+              alts={alts}
+              onThread={(thread) => {
+                const target = threads.find((t) => t.thread === thread);
+                if (target?.state === "resolved" && filter === "open") setFilter("all");
+                setActive(thread);
+                setSurface("comments");
+              }}
+            />
+          </section>
+        }
+        {
+          <section
+            className="surface-sheet comments-sheet"
+            aria-label="Comment sheet"
+            hidden={surface !== "comments"}
+          >
+            <div className="sheet-heading">
+              <h2>Comments {threads.length || ""}</h2>
+              <button onClick={closeChrome}>Done</button>
+            </div>
+            {threads.length > 0 && <ThreadFilterSelect filter={filter} onFilter={setFilter} />}
+            <CommentComposer
+              trigger={commentTrigger}
+              id={id}
+              view={editorView.current}
+              transport={transport.current}
+              hasSelection={hasSelection}
+              onOpened={setActive}
+              onDraft={setComposing}
+              replyLine={replyLine}
+            />
+            {!composing && (
               <ThreadColumn
                 id={id}
                 view={editorView.current}
@@ -576,56 +749,85 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
                 filter={filter}
                 active={active}
                 onActive={setActive}
+                replyLine={replyLine}
               />
             )}
-          </div>
-        </section>
-        {!zen && (
-          <aside className="aids" aria-label="Writing aids">
-            <h2>Comments</h2>
-            <section className="comments-aid" aria-label="Comments">
-              <CommentComposer
-                trigger={commentTrigger}
-                id={id}
-                view={editorView.current}
-                transport={transport.current}
-                hasSelection={hasSelection}
-                onOpened={setActive}
-                onDraft={setComposing}
-              />
-              {threads.length > 0 && <ThreadFilterSelect filter={filter} onFilter={setFilter} />}
-            </section>
+          </section>
+        }
+        {
+          <section
+            className="surface-sheet more-sheet"
+            aria-label="More"
+            hidden={surface !== "more"}
+          >
+            <div className="sheet-heading">
+              <h2>More</h2>
+              <button onClick={closeChrome}>Done</button>
+            </div>
+            <ReadingSettings
+              text={source}
+              reading={reading}
+              fields={settingFields}
+              blocked={!!problem}
+              onEdit={editSetting}
+              onUndo={undoSetting}
+              onSource={() => {
+                closeSurface();
+                if (editorView.current) unfold(editorView.current);
+              }}
+            />
+            <div className="more-controls">
+              <button
+                onClick={() =>
+                  void transport.current?.undoOperation().then(clear("page"), fail("page"))
+                }
+              >
+                Undo operation
+              </button>
+              <button
+                onClick={() => {
+                  setSurface("ask");
+                  setAskTrigger((n) => n + 1);
+                }}
+              >
+                Ask the model
+              </button>
+              <SignInState session={session} />
+              <SessionStatus session={session} />
+              {!zen && kind && <span data-testid="kind">Kind: {kindName(kind.kind)}</span>}
+              {kind?.warnings.map((warning) => (
+                <span className="warning" data-testid="kind-warning" key={warning} title={warning}>
+                  {warning}
+                </span>
+              ))}
+              {!zen && rhythm > 0 && (
+                <span data-testid="soft-count">
+                  {rhythm} {rhythm === 1 ? "rhythm note" : "rhythm notes"}
+                </span>
+              )}
+              {!zen && measured && (
+                <SentenceSparkline
+                  sentences={measured.sentences}
+                  current={measured.current}
+                  onJump={(sentence) => jump(sentence, measured.base)}
+                />
+              )}
+              {!zen && <Shortcuts />}
+              <button
+                className="zen-toggle"
+                aria-pressed={zen}
+                onClick={toggleZen}
+                title="Zen (⌘⇧.)"
+              >
+                Zen
+              </button>
+            </div>
             <h2>Writing feedback</h2>
             <FeedbackList
               diagnostics={diagnostics}
               text={source}
               checking={!measured?.current}
-              notices={
-                (problem || notices.feedback) && (
-                  <>
-                    {problem && (
-                      <Notice
-                        className="settings-problem"
-                        notice={{
-                          code: "SettingsMalformed",
-                          title: `The post's settings block is malformed (line ${problem.line}): ${problem.message}`,
-                          detail:
-                            "Words, rhythm and feedback still read the body; the settings are ignored until the block is fixed.",
-                        }}
-                        actions={
-                          <button
-                            type="button"
-                            onClick={() => editorView.current && unfold(editorView.current)}
-                          >
-                            Unfold
-                          </button>
-                        }
-                      />
-                    )}
-                    {notice("feedback")}
-                  </>
-                )
-              }
+              notices={surface === "more" ? notice("feedback") : undefined}
               onJump={(d) => jump(d, diagnosticBase.current)}
               onDismiss={(items) => feedback.current?.dismiss(items)}
               onPropose={propose}
@@ -644,7 +846,6 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
                     Next
                   </button>
                 </section>
-                {notice("alternative")}
               </>
             )}
             <h2>Stash</h2>
@@ -762,88 +963,185 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
               <pre data-testid="deps">{JSON.stringify(inspection?.deps, null, 2)}</pre>
               {panels}
             </details>
-          </aside>
-        )}
-      </div>
-      <footer
-        data-alternative={currentAlt?.id}
-        data-writing-version={writingVersion}
-        className="statusbar"
-        aria-label="Status bar"
-      >
-        <span
-          data-testid="word-count"
-          className={over > 0 ? "words over" : "words"}
-          title={over > 0 ? `${over} words over the ${budget}-word budget` : undefined}
-        >
-          {budget ? `${words} / ${budget} words` : `${words} words`}
-        </span>
-        <p role="status">{status}</p>
-        <SessionStatus session={session} />
-        {!zen && kind && <span data-testid="kind">Kind: {kindName(kind.kind)}</span>}
-        {!zen &&
-          kind?.warnings.map((warning) => (
-            <span className="warning" data-testid="kind-warning" key={warning} title={warning}>
-              {warning}
-            </span>
-          ))}
-        {!zen && rhythm > 0 && (
-          <span data-testid="soft-count">
-            {rhythm} {rhythm === 1 ? "rhythm note" : "rhythm notes"}
+            <details className="developer-actions" hidden={zen}>
+              <summary>Developer actions</summary>
+              <form onSubmit={(event) => void action(event)}>
+                <label>
+                  Action{" "}
+                  <select name="operation" aria-label="Action">
+                    {[
+                      ["doc.create", "Create post"],
+                      ["doc.list", "List posts"],
+                      ["doc.read", "Read post"],
+                      ["doc.apply", "Apply text"],
+                      ["alt.propose", "Propose alternative"],
+                      ["alt.flip", "Flip alternative"],
+                      ["alt.resolve", "Keep alternative"],
+                      ["stash.list", "List stash"],
+                      ["stash.remove", "Remove stash entry"],
+                      ["component.create", "Create component"],
+                      ["component.read", "Read component"],
+                      ["component.write", "Write component files"],
+                      ["deps.add", "Add dependency"],
+                      ["export", "Export preview"],
+                    ].map(([name, label]) => (
+                      <option key={name} value={name}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Input (JSON){" "}
+                  <textarea name="input" defaultValue={JSON.stringify({ slug: "new-post" })} />
+                </label>
+                <button>Run action</button>
+              </form>
+              {notice("action")}
+              {result !== undefined && (
+                <pre aria-label="Action result">{JSON.stringify(result, null, 2)}</pre>
+              )}
+            </details>
+          </section>
+        }
+        <footer className="writing-line" aria-label="Writing controls">
+          <a className="back" href="/" hidden={!showSummary}>
+            <svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12">
+              <path
+                d="M7.5 2.5 4 6l3.5 3.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>{" "}
+            All posts
+          </a>
+          <span
+            data-testid="word-count"
+            className={`${over > 0 ? "words over" : "words"}${showSummary ? "" : " sr-only"}`}
+            title={over > 0 ? `${over} words over the ${budget}-word budget` : undefined}
+          >
+            {budget ? `${words} / ${budget} words` : `${words} words`}
           </span>
-        )}
-        {!zen && measured && (
-          <SentenceSparkline
-            sentences={measured.sentences}
-            current={measured.current}
-            onJump={(sentence) => jump(sentence, measured.base)}
-          />
-        )}
-        {!zen && <Shortcuts />}
-        <button className="zen-toggle" aria-pressed={zen} onClick={toggleZen} title="Zen (⌘⇧.)">
-          Zen
-        </button>
-      </footer>
-      {/* Raw operations for developers; writers never need them. */}
-      <details className="developer-actions" hidden={zen}>
-        <summary>Developer actions</summary>
-        <form onSubmit={(event) => void action(event)}>
-          <label>
-            Action{" "}
-            <select name="operation" aria-label="Action">
-              {[
-                ["doc.create", "Create post"],
-                ["doc.list", "List posts"],
-                ["doc.read", "Read post"],
-                ["doc.apply", "Apply text"],
-                ["alt.propose", "Propose alternative"],
-                ["alt.flip", "Flip alternative"],
-                ["alt.resolve", "Keep alternative"],
-                ["stash.list", "List stash"],
-                ["stash.remove", "Remove stash entry"],
-                ["component.create", "Create component"],
-                ["component.read", "Read component"],
-                ["component.write", "Write component files"],
-                ["deps.add", "Add dependency"],
-                ["export", "Export preview"],
-              ].map(([name, label]) => (
-                <option key={name} value={name}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Input (JSON){" "}
-            <textarea name="input" defaultValue={JSON.stringify({ slug: "new-post" })} />
-          </label>
-          <button>Run action</button>
-        </form>
-        {notice("action")}
-        {result !== undefined && (
-          <pre aria-label="Action result">{JSON.stringify(result, null, 2)}</pre>
-        )}
-      </details>
+          <p role="status" className={showSummary ? undefined : "sr-only"}>
+            {status}
+          </p>
+          {surface === "comments" ? (
+            <div className="reply-line" ref={setReplyLine} />
+          ) : surface === "review" ? (
+            <ReviewLine
+              diagnostics={diagnostics}
+              text={source}
+              checking={!measured?.current}
+              onCurrent={reviewCurrent}
+              onDismiss={(items) => feedback.current?.dismiss(items)}
+              onDim={dimNote}
+              onPropose={propose}
+              onAll={() => setSurface("more")}
+              onDone={closeChrome}
+            />
+          ) : surface === "rest" && contextualAlt ? (
+            <>
+              <strong className="line-label">
+                {sliderScope(source.slice(contextualAlt.from, contextualAlt.to))}
+              </strong>
+              <span>
+                <b>{contextualAlt.active + 1}</b> of {contextualAlt.count}
+              </span>
+              <span className="line-space" />
+              <button
+                aria-label="Previous version"
+                onClick={() =>
+                  transport.current &&
+                  altOperation(transport.current, contextualAlt.id, "prev").then(
+                    clear("alternative"),
+                    fail("alternative"),
+                  )
+                }
+              >
+                <kbd>⌥↑</kbd>
+              </button>
+              <button
+                aria-label="Next version"
+                onClick={() =>
+                  transport.current &&
+                  altOperation(transport.current, contextualAlt.id, "next").then(
+                    clear("alternative"),
+                    fail("alternative"),
+                  )
+                }
+              >
+                <kbd>⌥↓</kbd> flip
+              </button>
+              <button
+                aria-label="Keep"
+                onClick={() =>
+                  transport.current &&
+                  altOperation(transport.current, contextualAlt.id, "keep").then(
+                    clear("alternative"),
+                    fail("alternative"),
+                  )
+                }
+              >
+                <kbd>⌘⏎</kbd> keep
+              </button>
+              {writingVersion ? (
+                <span>
+                  <kbd>↵</kbd> add
+                </span>
+              ) : (
+                <button
+                  onClick={() => editorView.current && writeAnotherVersion(editorView.current)}
+                >
+                  <kbd>tab</kbd> write another
+                </button>
+              )}
+            </>
+          ) : surface === "rest" && hasSelection ? (
+            <>
+              <strong className="line-label">
+                {selectionWords} {selectionWords === 1 ? "word" : "words"} selected
+              </strong>
+              <span className="line-space" />
+              <button
+                onClick={() => {
+                  const v = editorView.current;
+                  if (v) {
+                    v.dispatch({ selection: { anchor: v.state.selection.main.head } });
+                    v.focus();
+                  }
+                }}
+              >
+                <kbd>esc</kbd>
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="line-space" />
+              <button onClick={() => selectSurface("review")}>Review</button>
+              <button onClick={() => selectSurface("comments")}>
+                Comments{" "}
+                {threads.length > 0 && (
+                  <b>{threads.filter((t) => t.state !== "resolved").length}</b>
+                )}
+              </button>
+              <ShareButton
+                session={session}
+                open={surface === "share"}
+                onToggle={() => selectSurface(surface === "share" ? "rest" : "share")}
+              />
+              <button
+                aria-expanded={surface === "more"}
+                onClick={() => selectSurface(surface === "more" ? "rest" : "more")}
+              >
+                More
+              </button>
+            </>
+          )}
+        </footer>
+      </div>
     </main>
   );
 }

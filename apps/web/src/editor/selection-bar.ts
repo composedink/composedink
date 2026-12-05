@@ -1,5 +1,5 @@
 import { StateField } from "@codemirror/state";
-import { EditorView, showTooltip, type Tooltip } from "@codemirror/view";
+import { EditorView, keymap, showTooltip, type Tooltip } from "@codemirror/view";
 import { describe } from "../Notice";
 
 export type SelectionAction = "suggest" | "dim" | "comment" | "ask";
@@ -96,5 +96,17 @@ export function selectionBar(
     },
     provide: (f) => showTooltip.from(f),
   });
-  return field;
+  return [
+    field,
+    keymap.of([
+      {
+        key: "Escape",
+        run(view) {
+          if (view.state.selection.main.empty) return false;
+          view.dispatch({ selection: { anchor: view.state.selection.main.head } });
+          return true;
+        },
+      },
+    ]),
+  ];
 }

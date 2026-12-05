@@ -3,8 +3,7 @@ const KEYS: [keys: string[], action: string][] = [
   [["⌘", "."], "Ghost the selection (dim it; clean exports leave it out)"],
   [["⌥", "↑"], "Previous version of the alternative under the caret"],
   [["⌥", "↓"], "Next version of the alternative under the caret"],
-  [["⌘", "⏎"], "Keep this version; the others go to the stash"],
-  [["⌘", "⇧", "⏎"], "Keep this version and ghost the others after it"],
+  [["⌘", "⏎"], "Keep this version"],
   [["⌘", "⇧", "R"], "Ask the writing model for rewrites of the selection"],
   [["⌘", "⇧", "."], "Zen: hide feedback and panels while you draft"],
   [["⌘", "Z"], "Undo typing (⇧ to redo)"],
@@ -61,8 +60,8 @@ export function Shortcuts() {
             ))}
           </dl>
           <p>
-            <strong>Undo operation</strong> (top right) undoes your last flip, keep, ghost, stash or
-            comment. Typing has its own undo, ⌘Z.
+            <strong>Undo operation</strong> under More undoes your last flip, keep, dim or comment.
+            Typing has its own undo, ⌘Z.
           </p>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { openMore } from "./harness.ts";
 import { chromium, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
@@ -78,12 +79,12 @@ try {
   await page.goto(`http://127.0.0.1:${env.COMPOSED_PORT}/?doc=measured`);
   const editor = page.locator(".cm-content");
   const status = page.getByRole("status");
-  const feedback = page.getByRole("region", { name: "Writing feedback" });
+  const feedback = page.locator(".feedback-list");
   const spark = page.getByTestId("sparkline");
   const bars = spark.locator(".bar");
   const hover = page.getByTestId("sparkline-hover");
   const list = page.getByRole("list", { name: "Sentences by length" });
-  await expect(editor.locator(".cm-settings-fold")).toBeVisible();
+  await expect(editor.locator(".cm-settings-fold")).toHaveCount(1);
   await editor.fill(main);
   await expect(status).toHaveText("Saved");
 
@@ -107,6 +108,7 @@ try {
   await expect(filler).toHaveAttribute("data-from", String(main.indexOf("very")));
   await expect(filler).toHaveAttribute("data-to", String(main.indexOf("very") + 4));
   await expect(feedback.locator('.rule-group[data-rule="filler"] .severity')).toHaveText("Note");
+  await openMore(page);
   await expect(feedback.locator('.rule-group[data-rule="budget"]')).toBeVisible();
   await expect(feedback.locator('.rule-group[data-rule="rhythm"]')).toBeVisible();
   await expect(page.locator(".cm-lint[data-severity=soft]")).toHaveCount(0);
@@ -140,11 +142,13 @@ try {
   await expect(list).toBeHidden();
   const selected = () => page.evaluate(() => getSelection()?.toString());
   await expect.poll(selected).toBe("Five six seven eight.");
+  await openMore(page);
   await spark.click();
   await list.getByRole("button").first().click();
   await expect.poll(selected).toBe(long);
 
   // An edit invalidates the open list; the next accepted result redraws the bars.
+  await openMore(page);
   await spark.click();
   await expect(list).toBeVisible();
   // The long sentence is still selected and ends the document: collapse to its end and type.
@@ -185,17 +189,20 @@ try {
   const settled = await counts();
   expect(settled.replies).toBe(settled.requests);
   await expect(bars).toHaveCount(1);
+  await openMore(page);
   await bars.first().hover();
   await expect(hover).toHaveText("3 words: Fresh words only.");
 
   // Zen hides the sparkline and feedback; leaving it restores them without re-linting.
+  await openMore(page);
   await page.getByRole("button", { name: "Zen", exact: true }).click();
   const panelHeading = page.getByRole("heading", { name: "Writing feedback" });
   await expect(spark).toHaveCount(0);
   await expect(panelHeading).toBeHidden();
-  await expect(page.getByTestId("word-count")).toBeVisible();
+  await expect(page.getByTestId("word-count")).toHaveText(/words$/);
   await editor.press("ControlOrMeta+Shift+Period");
   await expect(bars).toHaveCount(1);
+  await openMore(page);
   await expect(panelHeading).toBeVisible();
   expect((await counts()).requests).toBe(settled.requests);
 
@@ -211,8 +218,10 @@ try {
   await expect(bars.nth(70)).toHaveAttribute("data-members", "75");
   // Two soft rhythm runs either side of the long sentence (minSentences is 6 now).
   await expect(feedback.locator('[data-code="rhythm"]')).toHaveCount(2);
+  await openMore(page);
   await bars.nth(71).hover();
   await expect(hover).toHaveText("10 words: This one is clearly the longest of them all here.");
+  await openMore(page);
   await spark.click();
   await expect(list.getByRole("button")).toHaveCount(130);
   await expect(list.getByRole("button").first()).toHaveText(

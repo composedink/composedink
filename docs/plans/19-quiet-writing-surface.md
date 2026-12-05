@@ -4,7 +4,7 @@
 
 **Goal:** the page stands alone while typing; alternatives have corner brackets and a frosted vertical slider; selection actions sit at the selection; a single waking line owns review, comments and access to the existing panels. Presentation only: no model containers or operation contracts change. The approved interactive proposal is the visual specification; writing-process.md and composed.md retain the domain contracts.
 
-**Files:** `apps/web/src/{PostEditor,ThreadColumn,Settings}.tsx`, `src/editor/{alternatives,alternative-widget,selection-bar}.ts`, `src/style.css`, affected `apps/web/tests/*.spec.ts`, `apps/web/package.json`, desktop selectors if required, this plan and the index.
+**Files:** `.gitignore`, `apps/web/src/{PostEditor,ThreadColumn,Settings}.tsx`, `src/editor/{alternatives,alternative-widget,selection-bar}.ts`, `src/style.css`, affected `apps/web/tests/*.spec.ts`, `apps/web/package.json`, desktop selectors if required, this plan and the index.
 
 ### Tasks
 
@@ -13,7 +13,7 @@
 - [x] 1. Brackets replace alternative range underlines and gutter dots at every scope; original grey, changed purple.
 - [x] 2. Investigate and prove the glass slider against wrap, resize, scroll and remote changes; implement accessible flipping and Tab/Return authoring.
 - [x] 3. Selection actions appear under the selection endpoint and remain keyboard accessible.
-- [ ] 4. Replace header, aids and status bar with the waking 46px line, sequential Review, comments sheet and More; preserve settings writes, shared counts, one Notice and keyboard operations.
+- [x] 4. Replace header, aids and status bar with the waking 46px line, sequential Review, comments sheet and More; preserve settings writes, shared counts, one Notice and keyboard operations.
 - [ ] 5. Remove stash from web UI while preserving core, CLI, MCP and keep semantics.
 - [ ] Final gates, eight 1280×800 real-app screenshots, implementation report and open decisions.
 
@@ -59,3 +59,12 @@
 
 - Added a CodeMirror tooltip toolbar below the selection head: Write an alternative, Suggest, Dim, Comment and Ask. The writing form uses the existing proposal operation; Suggest and Dim share the exact callbacks used by their shortcuts. Comment and Ask capture/open the existing composers. Escape returns to the document, and Tab from the editor reaches the first action.
 - Verification: check/type/lint passed (258 files), web unit tests passed (6 files / 13 tests), the new selection e2e passed endpoint placement, keyboard authoring, unchanged original prose, dim, comment creation and Ask opening; the full existing threads-feedback e2e passed offline open/reply/resolve, anchoring, detachment, reload, model answers, cancellation and zen.
+
+### 2026-12-04 — Unit 4: the page and the waking line
+
+- Removed the editor header, aids column and status bar. The source and bound title occupy a centered prose column. Folded settings and gutter chrome stay out of the page; the protected frontmatter fold and its keyboard path still work. A fixed 46px line wakes on pointer movement and keyboard focus (F6 reaches it), changes to selection/alternative/review/comment context, and disappears during typing. A visible Notice or focus within chrome pins it. Zen suppresses pointer wake. Reduced motion removes fade and option motion.
+- Review walks notes one at a time, marks only the current note with the stronger highlight, supports dim/dismiss/proposal/Next, and exposes rule counts. All notes retains the existing grouped feedback view under More. Comments use a fixed sheet with one conversation at a time, filter/navigation, detached comments and jump-to-text; replies and new comment text are entered in the line. Requests, questions, attribution, cancellation and model answers retain their operations. More contains reading settings, kind/warnings, sparkline, shortcuts, zen, session/sign-in, Undo operation, blog preview/components and developer actions. Settings still write through the editor binding and undo with typing. Metadata-only reading fields remain read-only.
+- Added focus entry/return for sheets, Escape paths for selection/slider dismissal, and a tooltip viewport that reserves the bottom line. An authoring slot is tied to its alternative id, so hovering a second range cannot retarget its unsent text. Slider errors now use the one Notice beside the line, including failures after a remote removal. Existing `.cm-dim` styling is unchanged.
+- Updated the packaged desktop smoke to open More for Sign in. Added `/tmp/` to gitignore for the requested local artifacts. No changes were made in another worktree.
+- Verification: check/type/lint passed (260 files), web unit tests passed (6 files / 13 tests), build passed (existing large-chunk warning). The 17 web specifications all passed against the new surface across sequential focused runs and the compatibility run: editor, alternatives, dim, lint, rewrite, kinds/zen, measurements, threads/feedback, session, Share, Home, settings, errors, layout, slider, selection bar and quiet surface. Compatibility failures were old panel/visibility/focus assumptions; the test actions now open More, use the fixed comment sheet, or wait for the editor before waking its line. No behavior test was removed. The expanded slider spec proves draft ownership while another range is hovered.
+- Open differences from the proposal: the actual shared body-word count replaces the mock's hard-coded figure; the title remains its bound frontmatter field (body headings can carry brackets, frontmatter proposals are still rejected); components remain MDX source here with their existing blog preview under More. The mock advertises model suggestions inside the version-writing slot, but the existing `alt.rewrite` absorbs overlapping stacks and is unchanged by authorization; suggestions remain selection-based and no non-working slot shortcut hint is shown. A model append contract is a separate open decision. Keep-and-ghost is retained by its shortcut and omitted from visible controls/shortcut listings. Zen's pointer behavior remains the owner's unconfirmed call from the brief.

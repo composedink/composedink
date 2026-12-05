@@ -1,3 +1,4 @@
+import { openMore } from "./harness.ts";
 import { chromium, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
@@ -68,11 +69,13 @@ try {
   await editor.press("ControlOrMeta+End");
   await page.keyboard.insertText(" Later typing.");
   await expect(page.getByRole("status")).toHaveText("Saved");
+  await openMore(page);
   await page.getByRole("button", { name: "Undo operation", exact: true }).click();
   await expect(editor).toContainText("First sentence.");
   await expect(editor).toContainText("Later typing.");
   await page.reload();
   await expect(page.getByTestId("alt-count")).toHaveText("1 alternative in this post");
+  await openMore(page);
   await page
     .getByRole("region", { name: "Alternatives" })
     .getByRole("button", { name: "Next" })

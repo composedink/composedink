@@ -1,3 +1,4 @@
+import { openMore } from "./harness.ts";
 import { expect } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -9,12 +10,12 @@ await withStudio("errors", async ({ home, origin, page: open, cli, shot, evidenc
   await page.goto(`${origin}/?doc=plain`);
   const editor = page.locator(".cm-content");
   const status = page.getByRole("status");
-  await expect(editor.locator(".cm-settings-fold")).toBeVisible();
+  await expect(editor.locator(".cm-settings-fold")).toHaveCount(1);
   await page.keyboard.insertText("A short body sentence for the model to read.");
   await expect(status).toHaveText("Saved");
 
   // Status bar: words against the budget, save state, kind, shortcuts, zen; no cursor line.
-  const bar = page.locator("footer.statusbar");
+  const bar = page.locator("footer.writing-line");
   await expect(page.getByTestId("word-count")).toHaveText("9 / 1200 words");
   await expect(page.getByTestId("kind")).toHaveText("Kind: Post");
   await expect(page.getByText(/^Cursor \d+/)).toHaveCount(0);
@@ -22,8 +23,9 @@ await withStudio("errors", async ({ home, origin, page: open, cli, shot, evidenc
   const items = await bar.evaluate((el) =>
     [...el.children].map((c) => (c.textContent ?? "").trim()).filter(Boolean),
   );
-  expect(items.slice(0, 3)).toEqual(["9 / 1200 words", "Saved", "Kind: Post"]);
-  expect(items.slice(-2)).toEqual(["Shortcuts", "Zen"]);
+  expect(items.slice(1, 3)).toEqual(["9 / 1200 words", "Saved"]);
+  expect(items.slice(-4)).toEqual(["Review", "Comments", "Share", "More"]);
+  await openMore(page);
   await page.getByRole("button", { name: "Shortcuts" }).click();
   const keys = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await expect(keys).toContainText("Ask the writing model for rewrites of the selection");
@@ -36,6 +38,7 @@ await withStudio("errors", async ({ home, origin, page: open, cli, shot, evidenc
   // Signed out: once, in the header; the status bar has no session item.
   await expect(page.getByText("Not signed in")).toHaveCount(1);
   await expect(bar.getByTestId("session")).toHaveCount(0);
+  await openMore(page);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("dialog", { name: "Sign in" })).toContainText(
     "composed devices pair",
@@ -48,6 +51,7 @@ await withStudio("errors", async ({ home, origin, page: open, cli, shot, evidenc
   evidence.signedOutOnce = true;
 
   // Ask with no writing model: one notice under the Ask form, save state untouched.
+  await openMore(page);
   await page.getByRole("button", { name: "Ask the model" }).click();
   const form = page.getByRole("form", { name: "Feedback questions" });
   await expect(form).toBeVisible();
@@ -68,7 +72,7 @@ await withStudio("errors", async ({ home, origin, page: open, cli, shot, evidenc
   await expect(form).toBeVisible();
   await shot(page, "ask-no-model");
   await page.reload();
-  await expect(editor.locator(".cm-settings-fold")).toBeVisible();
+  await expect(editor.locator(".cm-settings-fold")).toHaveCount(1);
   await expect(page.locator(".request")).toHaveCount(0);
   evidence.askNoModel = true;
 
@@ -84,6 +88,7 @@ await withStudio("errors", async ({ home, origin, page: open, cli, shot, evidenc
   evidence.rewriteNoModel = true;
 
   // An operation with no control: one header notice, in words.
+  await openMore(page);
   await page.getByRole("button", { name: "Undo operation" }).click();
   await expect(page.getByRole("alert")).toHaveCount(1);
   await expect(page.getByRole("alert")).toHaveAttribute("data-code", "NothingToUndo");
@@ -103,6 +108,7 @@ await withStudio("errors", async ({ home, origin, page: open, cli, shot, evidenc
   // A home that once signed in knows its server: the disclosure names the login command.
   await writeFile(join(home, "session.json"), JSON.stringify({ server: "https://example.test" }));
   await page.reload();
+  await openMore(page);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("dialog", { name: "Sign in" })).toContainText(
     "composed login https://example.test",

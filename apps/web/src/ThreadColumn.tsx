@@ -119,7 +119,7 @@ export function CommentComposer({
   );
   return (
     <div className="comment-composer">
-      {!draft && (
+      {!draft && hasSelection && (
         <button
           disabled={!hasSelection}
           title={hasSelection ? "Comment on the selected text" : "Select text to comment on it"}
@@ -221,7 +221,7 @@ function ThreadCard({
       onClick={onActivate}
     >
       {question && <p className="thread-question">Q: {question}</p>}
-      {quote && <blockquote>{quote}</blockquote>}
+      {quote && <blockquote className="sr-only">{quote}</blockquote>}
       {thread.messages.map((m, i) => {
         const tag = authorTag(m.by);
         return (
@@ -490,7 +490,8 @@ export function FeedbackPanel({
                   })}
                   {!!answer?.detached.length && (
                     <span>
-                      {answer.detached.length} suggested rewrite(s) stashed: their text was deleted.
+                      {answer.detached.length} suggested rewrite(s) could not attach: their text was
+                      deleted.
                     </span>
                   )}
                 </section>

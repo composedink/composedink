@@ -1,4 +1,5 @@
-import { openMore, selectText } from "./harness.ts";
+import WebSocket from "ws";
+import { openMore } from "./harness.ts";
 import { chromium, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
@@ -40,8 +41,68 @@ child.stdout.on("data", (b) => (output += String(b)));
 child.stderr.on("data", (b) => (output += String(b)));
 const browser = await chromium.launch({ channel: "chromium" });
 
+let stashSocket: WebSocket | undefined;
+let stashSequence = 0;
+const stashCall = (frame: { name: string; input: object } | { undo: true }) => {
+  const socket = stashSocket;
+  if (!socket) throw Error("No operation connection");
+  const request = ++stashSequence;
+  return new Promise<unknown>((resolve, reject) => {
+    const receive = (raw: import("ws").RawData) => {
+      const result = JSON.parse(
+        (Array.isArray(raw)
+          ? Buffer.concat(raw)
+          : Buffer.from(raw instanceof ArrayBuffer ? new Uint8Array(raw) : raw)
+        ).toString(),
+      );
+      if (result.request !== request) return;
+      socket.off("message", receive);
+      if (result.error) reject(Error(result.error));
+      else resolve(result.result);
+    };
+    socket.on("message", receive);
+    socket.send(JSON.stringify({ request, human: true, ...frame }));
+  });
+};
+const stashList = () =>
+  JSON.parse(cli("stash", "list", "editor")) as { id: string; text: string }[];
+const cutAll = () => {
+  const read = JSON.parse(cli("cat", "editor", "--json"));
+  return stashCall({
+    name: "stash.add",
+    input: { doc: "editor", at: { base: read.base, from: 0, to: read.text.length } },
+  });
+};
+const restore = () => {
+  const read = JSON.parse(cli("cat", "editor", "--json"));
+  return stashCall({
+    name: "stash.restore",
+    input: { doc: "editor", item: stashList()[0].id, at: { base: read.base, from: 0, to: 0 } },
+  });
+};
+
 try {
   await expect.poll(() => output, { timeout: 30000 }).toContain('"ready":true');
+  const session: unknown = await fetch(`http://127.0.0.1:${env.COMPOSED_PORT}/session`).then((r) =>
+    r.json(),
+  );
+  if (
+    !session ||
+    typeof session !== "object" ||
+    !("origin" in session) ||
+    !("token" in session) ||
+    typeof session.origin !== "string" ||
+    typeof session.token !== "string"
+  )
+    throw Error("Invalid studio session");
+  stashSocket = new WebSocket(
+    `${session.origin.replace("http:", "ws:")}/?token=${encodeURIComponent(session.token)}`,
+    { origin: session.origin },
+  );
+  await new Promise<void>((resolve, reject) => {
+    stashSocket!.once("open", resolve);
+    stashSocket!.once("error", reject);
+  });
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${env.COMPOSED_PORT}/?doc=editor`);
   page.on("pageerror", (e) => console.log("PAGEERROR", e));
@@ -120,39 +181,26 @@ try {
   await editor.focus();
   await editor.press("ControlOrMeta+Shift+Enter");
   await expect(page.getByTestId("alt-count")).toHaveCount(0);
+  // Stash operations still synchronize and undo; this surface has no stash controls.
   await openMore(page);
-  await selectText(page, JSON.parse(cli("cat", "editor", "--json")).text);
-  await page.getByRole("button", { name: "Stash selection", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Stash", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Stash selection", exact: true })).toHaveCount(0);
+  await cutAll();
   await expect(editor).toHaveText("");
-  await expect(page.locator(".stash-item")).toHaveCount(1);
-  await openMore(page);
-  await page.getByRole("button", { name: "Undo operation", exact: true }).click();
-  await expect(editor)
-    .toContainText("First sentence.Agent sentence.")
-    .catch(async (e) => {
-      console.log(await page.locator("body").innerText());
-      throw e;
-    });
+  expect(stashList()).toHaveLength(1);
   await expect(page.locator(".stash-item")).toHaveCount(0);
-  // Focus is on Undo operation: click back into the text before selecting it (plan 18 enables
-  // Stash selection only with a selection).
-  await editor.focus();
-  await openMore(page);
-  await selectText(page, JSON.parse(cli("cat", "editor", "--json")).text);
-  await page.getByRole("button", { name: "Stash selection", exact: true }).click();
-  await expect(page.locator(".stash-item")).toHaveCount(1);
-  await page.locator(".stash-item").getByRole("button", { name: "Insert", exact: true }).click();
-  await expect(editor)
-    .toContainText("First sentence.Agent sentence.")
-    .catch(async (e) => {
-      console.log(await page.locator("body").innerText());
-      throw e;
-    });
-  await openMore(page);
-  await page.getByRole("button", { name: "Undo operation", exact: true }).click();
-  await expect(page.locator(".stash-item")).toHaveCount(1);
-  await page.locator(".stash-item").getByRole("button", { name: "Insert", exact: true }).click();
-  await expect(page.locator(".stash-item")).toHaveCount(0);
+  await stashCall({ undo: true });
+  await expect(editor).toContainText("First sentence.Agent sentence.");
+  expect(stashList()).toHaveLength(0);
+  await cutAll();
+  expect(stashList()).toHaveLength(1);
+  await restore();
+  await expect(editor).toContainText("First sentence.Agent sentence.");
+  expect(stashList()).toHaveLength(0);
+  await stashCall({ undo: true });
+  expect(stashList()).toHaveLength(1);
+  await restore();
+  expect(stashList()).toHaveLength(0);
   await page.reload();
   await expect(page.locator(".cm-dim")).not.toHaveCount(0);
   const to = join(home, "export");
@@ -210,6 +258,7 @@ try {
   );
   console.log("Dim, flip, ghost, stash, restore, undo and reload PASS");
 } finally {
+  stashSocket?.close();
   await browser.close();
   if (child.pid) process.kill(-child.pid, "SIGTERM");
   await new Promise<void>((r) => child.once("exit", () => r()));

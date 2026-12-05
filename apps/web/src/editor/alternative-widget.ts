@@ -26,6 +26,7 @@ class Bracket extends WidgetType {
   }
 }
 const at = (alts: readonly Alt[], pos: number) => alts.find((a) => pos >= a.from && pos <= a.to);
+const canSlide = (text: string) => splitSentences(text).length <= 1 && !/\n\s*\n/.test(text);
 export const sliderScope = (text: string) => (/\s/.test(text.trim()) ? "Sentence" : "Word");
 export function alternativeWidget(
   run: (id: string, action: AltAction) => Promise<unknown>,
@@ -69,6 +70,7 @@ export function alternativeWidget(
               )?.id ?? null)
             : null;
       }
+      if (next.writing && !next.alts.some((alt) => alt.id === next.writing)) next.writing = null;
       return next;
     },
     provide: (f) =>
@@ -132,6 +134,7 @@ export function alternativeWidget(
     input.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
+        input.value = "";
         view.dispatch({ effects: writing.of(false) });
         view.focus();
       }
@@ -168,7 +171,7 @@ export function alternativeWidget(
           const alt = current(view);
           if (!alt || alt.to > view.state.doc.length) return null;
           const text = view.state.sliceDoc(alt.from, alt.to);
-          if (splitSentences(text).length > 1 || /\n\s*\n/.test(text)) return null;
+          if (!canSlide(text)) return null;
           const edge = view.coordsAtPos(alt.from, 1),
             first = view.coordsAtPos(Math.min(alt.to, alt.from + 1), -1),
             last = view.coordsAtPos(Math.max(alt.from, alt.to - 1), 1);
@@ -204,6 +207,10 @@ export function alternativeWidget(
           };
         },
         write(layout) {
+          if (!view.state.field(field).writing) {
+            input.value = "";
+            if (document.activeElement === input) view.focus();
+          }
           if (!layout) {
             if (!dom.hidden) onCurrent(null, false);
             dom.hidden = true;
@@ -257,11 +264,11 @@ export function alternativeWidget(
             });
             before.style.height = `${alt.active * lh}px`;
             after.style.top = `${alt.active * lh + gap}px`;
+            dom.append(before, now, after, list);
             if (layout.writing) {
               input.style.height = `${lh}px`;
-              list.append(input);
+              dom.append(input);
             }
-            dom.append(before, now, after, list);
             now.style.top = `${alt.active * lh}px`;
             if (
               previous?.id === alt.id &&
@@ -341,7 +348,8 @@ export function alternativeWidget(
             const alt = current(view);
             if (
               !alt ||
-              splitSentences(view.state.sliceDoc(alt.from, alt.to)).length > 1 ||
+              !canSlide(view.state.sliceDoc(alt.from, alt.to)) ||
+              view.dom.closest(".zen") ||
               view.state.field(field).writing
             )
               return false;

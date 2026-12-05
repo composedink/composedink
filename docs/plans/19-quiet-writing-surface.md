@@ -14,7 +14,7 @@
 - [x] 2. Investigate and prove the glass slider against wrap, resize, scroll and remote changes; implement accessible flipping and Tab/Return authoring.
 - [x] 3. Selection actions appear under the selection endpoint and remain keyboard accessible.
 - [x] 4. Replace header, aids and status bar with the waking 46px line, sequential Review, comments sheet and More; preserve settings writes, shared counts, one Notice and keyboard operations.
-- [ ] 5. Remove stash from web UI while preserving core, CLI, MCP and keep semantics.
+- [x] 5. Remove stash from web UI while preserving core, CLI, MCP and keep semantics.
 - [ ] Final gates, eight 1280×800 real-app screenshots, implementation report and open decisions.
 
 ### Decisions
@@ -23,7 +23,7 @@
 | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Minimal additive `alt.add` operation (authorized deviation from presentation-only) | Existing `alt.propose` absorbs a stack and stashes its versions; appending must preserve order, original identity, authorship and the current slot. No existing operation changes. |
 | Zero-width CodeMirror widget decorations at range boundaries                       | Brackets follow document mapping and wrapping without a gutter or underline.                                                                                                       |
-| Prototype split glass above and below a clear live-text gap                        | The editor remains the only renderer of the current passage; no copied text can drift under Loro edits. Must prove before shipping.                                                |
+| Split glass above and below a clear live-text gap                                  | The editor renders the current passage. The measured gap keeps it sharp through wrap, resize, scroll and Loro changes.                                                             |
 | Paragraph ranges retain brackets and shortcuts, with no slider                     | The paragraph slider is not designed.                                                                                                                                              |
 | Zen suppresses pointer wake, keyboard focus still reveals controls                 | Required implementation call; owner confirmation remains open.                                                                                                                     |
 | Keep and ghost remains a shortcut only                                             | Its visible home is not designed.                                                                                                                                                  |
@@ -75,3 +75,11 @@
 - Reply drafts are retained by thread id while navigating the single-conversation sheet. Resolving/filtering to the next conversation updates the active text mark, and a closed sheet does not scroll the document when its stored selection changes. The threads e2e now proves independent unsent drafts and the next conversation's active mark; the complete threads/model/cancel/zen run passed. Check/type/lint passed with no warnings.
 
 - The newest caret selection supersedes an older hover, while an open writing slot remains tied to its original stack. Keyboard movement after hovering a second range is covered by the slider e2e. A closed comment sheet now keeps only anchor marks, clearing its active background; the quiet-surface e2e passed this transition.
+
+### 2026-12-05 — Unit 5: stash leaves the web UI
+
+- Removed the Stash panel, selection cut action, entry controls and stash shortcuts in Developer actions. The web client no longer reads the stash for presentation. Keep still resolves through `alt.resolve` with `rest: "stash"`.
+- Migrated the original stash specs to prove cut, restore, remove, undo and browser synchronization through the studio API and CLI. They also check that no stash controls appear when an entry exists. The initial boundary check caught a test import from CLI source. The test now connects through the studio WebSocket protocol, and the boundary check passed.
+- Matched the comment sheet and inactive comment underline to the proposal, made Suggest and Dim keys visible, and moved pointer wake to the viewport so it works in a wide window's margins. The over-budget spec now edits the Budget field in More and verifies the warning beside the count. The separate settings spec still covers replacing the whole document.
+- Removing an alternative remotely clears the active authoring slot and returns focus to the editor. Escape clears unsent text, and the slot input sits outside the accessible options list.
+- The pending rewrite control hides while typing and returns when the line wakes. The rewrite and selection specs passed focused rechecks after those last presentation changes, and the refreshed screenshots show the styled selection bar.

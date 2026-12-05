@@ -7,7 +7,6 @@ import { lintFeedback, lintBase, type Measured } from "./editor/lint";
 import type { Diagnostic, LintSettings, LintSnapshot } from "@composedink/lint";
 import { SentenceSparkline } from "./SentenceSparkline";
 import { FeedbackList } from "./FeedbackList";
-import { ago } from "./time";
 import { parseSchema } from "@composedink/blocks";
 import { dimControls } from "./editor/dim";
 import { readZen, writeZen, zenKeys } from "./editor/zen";
@@ -66,12 +65,7 @@ const altOperation = (connection: EditorTransport, alt: string, action: AltActio
       ? { doc: connection.id, alt, rest: action === "ghost" ? "ghost" : "stash" }
       : { doc: connection.id, alt, to: action },
   );
-const REASON: Record<string, string> = {
-  cut: "Cut",
-  alt: "Not kept",
-  detached: "Its text was deleted",
-};
-type Slot = "page" | "rewrite" | "alternative" | "stash" | "feedback" | "action";
+type Slot = "page" | "rewrite" | "alternative" | "feedback" | "action";
 type Inspection = {
   deps: unknown;
   blocks: { tag: string; version: string; props: unknown; validation: string }[];
@@ -86,9 +80,6 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
   const diagnosticBase = useRef("");
   const [measured, setMeasured] = useState<Measured & { current: boolean }>();
   const feedback = useRef<ReturnType<typeof lintFeedback> | null>(null);
-  const [stash, setStash] = useState<{ id: string; text: string; reason?: string; at?: number }[]>(
-    [],
-  );
   const [commentTrigger, setCommentTrigger] = useState(0);
   const [askTrigger, setAskTrigger] = useState(0);
   const [composing, setComposing] = useState(false);
@@ -364,20 +355,6 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
           view.dispatch({ selection: { anchor }, scrollIntoView: true });
           view.focus();
         }
-        setStash(
-          doc
-            .getMovableList("stash")
-            .toArray()
-            .filter(
-              (v): v is { id: string; text: string; reason?: string; at?: number } =>
-                !!v &&
-                typeof v === "object" &&
-                "id" in v &&
-                "text" in v &&
-                typeof v.id === "string" &&
-                typeof v.text === "string",
-            ),
-        );
         editorView.current = view ?? null;
         clearTimeout(timer);
         timer = setTimeout(() => {
@@ -521,17 +498,6 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
       })
       .then(clear("feedback"), fail("feedback"));
   };
-  const stashOp = (
-    name: string,
-    input: (at: Awaited<ReturnType<typeof captureSelection>>) => object,
-  ) => {
-    const v = editorView.current,
-      c = transport.current;
-    if (v && c)
-      void captureSelection(v, c)
-        .then((at) => c.operation(name, input(at)))
-        .then(clear("stash"), fail("stash"));
-  };
   async function action(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
@@ -631,7 +597,6 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
         (!zen && hasSelection && !chrome.typing)
       }
       data-typing={chrome.typing}
-      onPointerMove={chrome.onPointerMove}
       onFocusCapture={chrome.onFocusCapture}
       onKeyDownCapture={chrome.onKeyDownCapture}
       onBeforeInputCapture={chrome.onBeforeInputCapture}
@@ -683,7 +648,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
             />
           )}
           {rewriting && (
-            <p className="working">
+            <p className="working" hidden={chrome.typing && !chrome.awake}>
               Rewriting selection…{" "}
               <button onClick={() => rewriteAbort.current?.abort()}>Cancel rewrite</button>
             </p>
@@ -697,317 +662,244 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
             <SharePanel id={id} transport={transport.current} />
           </section>
         )}
-        {
-          <section className="surface-sheet" aria-label="Ask" hidden={surface !== "ask"}>
-            <button className="sheet-close" onClick={closeChrome}>
-              Done
-            </button>
-            <FeedbackPanel
-              trigger={askTrigger}
-              onAlternative={closeSurface}
-              id={id}
-              view={editorView.current}
-              transport={transport.current}
-              kind={kind?.kind ?? "post"}
-              requests={requests}
-              threads={threads}
-              alts={alts}
-              onThread={(thread) => {
-                const target = threads.find((t) => t.thread === thread);
-                if (target?.state === "resolved" && filter === "open") setFilter("all");
-                setActive(thread);
-                setSurface("comments");
-              }}
-            />
-          </section>
-        }
-        {
-          <section
-            className="surface-sheet comments-sheet"
-            aria-label="Comment sheet"
-            hidden={surface !== "comments"}
-          >
-            <div className="sheet-heading">
-              <h2>Comments {threads.length || ""}</h2>
-              <button onClick={closeChrome}>Done</button>
-            </div>
+        <section className="surface-sheet" aria-label="Ask" hidden={surface !== "ask"}>
+          <button className="sheet-close" onClick={closeChrome}>
+            Done
+          </button>
+          <FeedbackPanel
+            trigger={askTrigger}
+            onAlternative={closeSurface}
+            id={id}
+            view={editorView.current}
+            transport={transport.current}
+            kind={kind?.kind ?? "post"}
+            requests={requests}
+            threads={threads}
+            alts={alts}
+            onThread={(thread) => {
+              const target = threads.find((t) => t.thread === thread);
+              if (target?.state === "resolved" && filter === "open") setFilter("all");
+              setActive(thread);
+              setSurface("comments");
+            }}
+          />
+        </section>
+        <section
+          className="surface-sheet comments-sheet"
+          aria-label="Comment sheet"
+          hidden={surface !== "comments"}
+        >
+          <div className="sheet-heading">
+            <h2 className="sr-only">Comments {threads.length || ""}</h2>
             {threads.length > 0 && <ThreadFilterSelect filter={filter} onFilter={setFilter} />}
-            <CommentComposer
-              trigger={commentTrigger}
+            <button onClick={closeChrome}>Done</button>
+          </div>
+          <CommentComposer
+            trigger={commentTrigger}
+            id={id}
+            view={editorView.current}
+            transport={transport.current}
+            hasSelection={hasSelection}
+            onOpened={setActive}
+            onDraft={setComposing}
+            replyLine={replyLine}
+          />
+          {!composing && (
+            <ThreadColumn
               id={id}
               view={editorView.current}
               transport={transport.current}
-              hasSelection={hasSelection}
-              onOpened={setActive}
-              onDraft={setComposing}
+              threads={threads}
+              requests={requests}
+              filter={filter}
+              active={active}
+              onActive={setActive}
+              open={surface === "comments"}
               replyLine={replyLine}
             />
-            {!composing && (
-              <ThreadColumn
-                id={id}
-                view={editorView.current}
-                transport={transport.current}
-                threads={threads}
-                requests={requests}
-                filter={filter}
-                active={active}
-                onActive={setActive}
-                open={surface === "comments"}
-                replyLine={replyLine}
+          )}
+        </section>
+        <section className="surface-sheet more-sheet" aria-label="More" hidden={surface !== "more"}>
+          <div className="sheet-heading">
+            <h2>More</h2>
+            <button onClick={closeChrome}>Done</button>
+          </div>
+          <ReadingSettings
+            text={source}
+            reading={reading}
+            fields={settingFields}
+            blocked={!!problem}
+            onEdit={editSetting}
+            onUndo={undoSetting}
+            onSource={() => {
+              closeSurface();
+              if (editorView.current) unfold(editorView.current);
+            }}
+          />
+          <div className="more-controls">
+            <button
+              onClick={() =>
+                void transport.current?.undoOperation().then(clear("page"), fail("page"))
+              }
+            >
+              Undo operation
+            </button>
+            <button
+              onClick={() => {
+                setSurface("ask");
+                setAskTrigger((n) => n + 1);
+              }}
+            >
+              Ask the model
+            </button>
+            <SignInState session={session} />
+            <SessionStatus session={session} />
+            {!zen && kind && <span data-testid="kind">Kind: {kindName(kind.kind)}</span>}
+            {kind?.warnings.map((warning) => (
+              <span className="warning" data-testid="kind-warning" key={warning} title={warning}>
+                {warning}
+              </span>
+            ))}
+            {!zen && rhythm > 0 && (
+              <span data-testid="soft-count">
+                {rhythm} {rhythm === 1 ? "rhythm note" : "rhythm notes"}
+              </span>
+            )}
+            {!zen && measured && (
+              <SentenceSparkline
+                sentences={measured.sentences}
+                current={measured.current}
+                onJump={(sentence) => jump(sentence, measured.base)}
               />
             )}
-          </section>
-        }
-        {
-          <section
-            className="surface-sheet more-sheet"
-            aria-label="More"
-            hidden={surface !== "more"}
-          >
-            <div className="sheet-heading">
-              <h2>More</h2>
-              <button onClick={closeChrome}>Done</button>
-            </div>
-            <ReadingSettings
-              text={source}
-              reading={reading}
-              fields={settingFields}
-              blocked={!!problem}
-              onEdit={editSetting}
-              onUndo={undoSetting}
-              onSource={() => {
-                closeSurface();
-                if (editorView.current) unfold(editorView.current);
-              }}
-            />
-            <div className="more-controls">
-              <button
-                onClick={() =>
-                  void transport.current?.undoOperation().then(clear("page"), fail("page"))
-                }
-              >
-                Undo operation
-              </button>
-              <button
-                onClick={() => {
-                  setSurface("ask");
-                  setAskTrigger((n) => n + 1);
-                }}
-              >
-                Ask the model
-              </button>
-              <SignInState session={session} />
-              <SessionStatus session={session} />
-              {!zen && kind && <span data-testid="kind">Kind: {kindName(kind.kind)}</span>}
-              {kind?.warnings.map((warning) => (
-                <span className="warning" data-testid="kind-warning" key={warning} title={warning}>
-                  {warning}
-                </span>
-              ))}
-              {!zen && rhythm > 0 && (
-                <span data-testid="soft-count">
-                  {rhythm} {rhythm === 1 ? "rhythm note" : "rhythm notes"}
-                </span>
-              )}
-              {!zen && measured && (
-                <SentenceSparkline
-                  sentences={measured.sentences}
-                  current={measured.current}
-                  onJump={(sentence) => jump(sentence, measured.base)}
-                />
-              )}
-              {!zen && <Shortcuts />}
-              <button
-                className="zen-toggle"
-                aria-pressed={zen}
-                onClick={toggleZen}
-                title="Zen (⌘⇧.)"
-              >
-                Zen
-              </button>
-            </div>
-            <h2>Writing feedback</h2>
-            <FeedbackList
-              diagnostics={diagnostics}
-              text={source}
-              checking={!measured?.current}
-              notices={surface === "more" ? notice("feedback") : undefined}
-              onJump={(d) => jump(d, diagnosticBase.current)}
-              onDismiss={(items) => feedback.current?.dismiss(items)}
-              onPropose={propose}
-            />
-            {alts.length > 0 && (
-              <>
-                <h2>Alternatives</h2>
-                <section className="alt-summary" aria-label="Alternatives">
-                  <p data-testid="alt-count">
-                    {alts.length} {alts.length === 1 ? "alternative" : "alternatives"} in this post
-                  </p>
-                  <button
-                    title="Move the caret to the next alternative; flip it there with ⌥↑ / ⌥↓"
-                    onClick={nextAlternative}
-                  >
-                    Next
-                  </button>
-                </section>
-              </>
-            )}
-            <h2>Stash</h2>
-            <section className="stash" aria-label="Stash">
-              <button
-                disabled={!hasSelection}
-                title={
-                  hasSelection
-                    ? "Cut the selection into the stash"
-                    : "Select text to cut it into the stash"
-                }
-                onClick={() => stashOp("stash.add", (at) => ({ doc: id, at }))}
-              >
-                Stash selection
-              </button>
-              {notice("stash")}
-              {stash.length === 0 ? (
-                <p className="muted empty-note">
-                  Cut text and the versions you do not keep land here, to bring back later.
+            {!zen && <Shortcuts />}
+            <button className="zen-toggle" aria-pressed={zen} onClick={toggleZen} title="Zen (⌘⇧.)">
+              Zen
+            </button>
+          </div>
+          <h2>Writing feedback</h2>
+          <FeedbackList
+            diagnostics={diagnostics}
+            text={source}
+            checking={!measured?.current}
+            notices={surface === "more" ? notice("feedback") : undefined}
+            onJump={(d) => jump(d, diagnosticBase.current)}
+            onDismiss={(items) => feedback.current?.dismiss(items)}
+            onPropose={propose}
+          />
+          {alts.length > 0 && (
+            <>
+              <h2>Alternatives</h2>
+              <section className="alt-summary" aria-label="Alternatives">
+                <p data-testid="alt-count">
+                  {alts.length} {alts.length === 1 ? "alternative" : "alternatives"} in this post
                 </p>
-              ) : (
-                <ul className="stash-list">
-                  {stash.map((item) => (
-                    <li className="stash-item" key={item.id}>
-                      <p className="stash-text">{item.text}</p>
-                      <p className="stash-meta">
-                        {(item.reason && REASON[item.reason]) || "Stashed"}{" "}
-                        {item.at ? ago(item.at, Date.now()) : ""}
-                      </p>
-                      <span className="stash-actions">
-                        <button
-                          title="Insert at the caret"
-                          onClick={() =>
-                            stashOp("stash.restore", (at) => ({
-                              doc: id,
-                              item: item.id,
-                              at: { ...at, to: at.from },
-                            }))
-                          }
-                        >
-                          Insert
-                        </button>
-                        <button
-                          className="quiet"
-                          onClick={() =>
-                            void transport.current
-                              ?.operation("stash.remove", { doc: id, item: item.id })
-                              .then(clear("stash"), fail("stash"))
-                          }
-                        >
-                          Remove
-                        </button>
-                      </span>
+                <button
+                  title="Move the caret to the next alternative; flip it there with ⌥↑ / ⌥↓"
+                  onClick={nextAlternative}
+                >
+                  Next
+                </button>
+              </section>
+            </>
+          )}
+          <details className="components">
+            <summary>Blog preview and components</summary>
+            <p>See this post, components and all, on your blog’s dev server.</p>
+            <label className="field">
+              <span className="field-label">Preview address</span>
+              <input
+                type="url"
+                inputMode="url"
+                value={preview}
+                placeholder={`http://localhost:3000/posts/${id}`}
+                aria-invalid={!!previewHint}
+                aria-describedby="preview-hint"
+                onChange={(e) => setPreview(e.target.value)}
+              />
+              {previewHint && (
+                <span className="field-hint" id="preview-hint">
+                  {previewHint}
+                </span>
+              )}
+            </label>
+            {/^https?:\/\//.test(previewUrl) && (
+              <p>
+                <a href={previewUrl} target="_blank" rel="noreferrer">
+                  Open the blog preview
+                </a>
+              </p>
+            )}
+            {Array.isArray(previewDiagnostics) && previewDiagnostics.length > 0 && (
+              <div className="preview-diagnostics">
+                <p>The last component rebuild reported:</p>
+                <ul>
+                  {previewDiagnostics.map((d: unknown, i) => (
+                    <li key={i}>
+                      {d && typeof d === "object" && "message" in d
+                        ? String(d.message)
+                        : JSON.stringify(d)}
                     </li>
                   ))}
                 </ul>
-              )}
-            </section>
-            <details className="components">
-              <summary>Blog preview and components</summary>
-              <p>See this post, components and all, on your blog’s dev server.</p>
-              <label className="field">
-                <span className="field-label">Preview address</span>
-                <input
-                  type="url"
-                  inputMode="url"
-                  value={preview}
-                  placeholder={`http://localhost:3000/posts/${id}`}
-                  aria-invalid={!!previewHint}
-                  aria-describedby="preview-hint"
-                  onChange={(e) => setPreview(e.target.value)}
-                />
-                {previewHint && (
-                  <span className="field-hint" id="preview-hint">
-                    {previewHint}
-                  </span>
-                )}
+              </div>
+            )}
+            <h3>Components in this post</h3>
+            {inspection?.blocks.length ? (
+              inspection.blocks.map((block, i) => (
+                <article className="chip" key={i}>
+                  <strong>
+                    &lt;{block.tag} /&gt; @{block.version}
+                  </strong>
+                  <pre>{JSON.stringify(block.props, null, 2)}</pre>
+                  <p>{block.validation}</p>
+                </article>
+              ))
+            ) : (
+              <p className="muted">No components used yet.</p>
+            )}
+            <h3>Dependencies</h3>
+            <pre data-testid="deps">{JSON.stringify(inspection?.deps, null, 2)}</pre>
+            {panels}
+          </details>
+          <details className="developer-actions" hidden={zen}>
+            <summary>Developer actions</summary>
+            <form onSubmit={(event) => void action(event)}>
+              <label>
+                Action{" "}
+                <select name="operation" aria-label="Action">
+                  {[
+                    ["doc.create", "Create post"],
+                    ["doc.list", "List posts"],
+                    ["doc.read", "Read post"],
+                    ["doc.apply", "Apply text"],
+                    ["alt.propose", "Propose alternative"],
+                    ["alt.flip", "Flip alternative"],
+                    ["alt.resolve", "Keep alternative"],
+                    ["component.create", "Create component"],
+                    ["component.read", "Read component"],
+                    ["component.write", "Write component files"],
+                    ["deps.add", "Add dependency"],
+                    ["export", "Export preview"],
+                  ].map(([name, label]) => (
+                    <option key={name} value={name}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
               </label>
-              {/^https?:\/\//.test(previewUrl) && (
-                <p>
-                  <a href={previewUrl} target="_blank" rel="noreferrer">
-                    Open the blog preview
-                  </a>
-                </p>
-              )}
-              {Array.isArray(previewDiagnostics) && previewDiagnostics.length > 0 && (
-                <div className="preview-diagnostics">
-                  <p>The last component rebuild reported:</p>
-                  <ul>
-                    {previewDiagnostics.map((d: unknown, i) => (
-                      <li key={i}>
-                        {d && typeof d === "object" && "message" in d
-                          ? String(d.message)
-                          : JSON.stringify(d)}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              <h3>Components in this post</h3>
-              {inspection?.blocks.length ? (
-                inspection.blocks.map((block, i) => (
-                  <article className="chip" key={i}>
-                    <strong>
-                      &lt;{block.tag} /&gt; @{block.version}
-                    </strong>
-                    <pre>{JSON.stringify(block.props, null, 2)}</pre>
-                    <p>{block.validation}</p>
-                  </article>
-                ))
-              ) : (
-                <p className="muted">No components used yet.</p>
-              )}
-              <h3>Dependencies</h3>
-              <pre data-testid="deps">{JSON.stringify(inspection?.deps, null, 2)}</pre>
-              {panels}
-            </details>
-            <details className="developer-actions" hidden={zen}>
-              <summary>Developer actions</summary>
-              <form onSubmit={(event) => void action(event)}>
-                <label>
-                  Action{" "}
-                  <select name="operation" aria-label="Action">
-                    {[
-                      ["doc.create", "Create post"],
-                      ["doc.list", "List posts"],
-                      ["doc.read", "Read post"],
-                      ["doc.apply", "Apply text"],
-                      ["alt.propose", "Propose alternative"],
-                      ["alt.flip", "Flip alternative"],
-                      ["alt.resolve", "Keep alternative"],
-                      ["stash.list", "List stash"],
-                      ["stash.remove", "Remove stash entry"],
-                      ["component.create", "Create component"],
-                      ["component.read", "Read component"],
-                      ["component.write", "Write component files"],
-                      ["deps.add", "Add dependency"],
-                      ["export", "Export preview"],
-                    ].map(([name, label]) => (
-                      <option key={name} value={name}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Input (JSON){" "}
-                  <textarea name="input" defaultValue={JSON.stringify({ slug: "new-post" })} />
-                </label>
-                <button>Run action</button>
-              </form>
-              {notice("action")}
-              {result !== undefined && (
-                <pre aria-label="Action result">{JSON.stringify(result, null, 2)}</pre>
-              )}
-            </details>
-          </section>
-        }
+              <label>
+                Input (JSON){" "}
+                <textarea name="input" defaultValue={JSON.stringify({ slug: "new-post" })} />
+              </label>
+              <button>Run action</button>
+            </form>
+            {notice("action")}
+            {result !== undefined && (
+              <pre aria-label="Action result">{JSON.stringify(result, null, 2)}</pre>
+            )}
+          </details>
+        </section>
         <footer className="writing-line" aria-label="Writing controls">
           <a className="back" href="/" hidden={!showSummary}>
             <svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12">

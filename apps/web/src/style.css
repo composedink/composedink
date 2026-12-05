@@ -670,7 +670,7 @@ dialog.new-post h2 {
   font-weight: 600;
 }
 
-/* The aids column: feedback, alternatives, stash, then the components disclosure. */
+/* Grouped writing feedback under More. */
 .empty-note {
   margin: 0.25rem 0;
   font-size: 0.875rem;
@@ -813,40 +813,6 @@ dialog.new-post h2 {
 }
 .instance-actions button {
   padding: 0.05rem 0.5rem;
-}
-.stash .notice {
-  margin: 0.5rem 0;
-}
-.stash-list {
-  list-style: none;
-  margin: 0.5rem 0 0;
-  padding: 0;
-  display: grid;
-  gap: 0.4rem;
-}
-.stash-item {
-  padding: 0.5rem 0.6rem;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  background: var(--surface);
-}
-.stash-text {
-  margin: 0;
-  font-family: var(--prose);
-  font-size: 1rem;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.stash-meta {
-  margin: 0.15rem 0 0.35rem;
-  color: var(--muted);
-  font-size: 0.8125rem;
-}
-.stash-actions {
-  display: flex;
-  gap: 0.35rem;
-  font-size: 0.8125rem;
 }
 details.components {
   margin: 1.5rem 0 1rem;
@@ -1090,10 +1056,11 @@ kbd {
   color: var(--alt-ink);
 }
 .cm-thread {
-  background: rgb(240 205 90 / 35%);
+  border-bottom: 1px solid rgb(208 169 58 / 85%);
+  padding-bottom: 1px;
 }
 .cm-thread-active {
-  background: rgb(240 190 40 / 60%);
+  background: rgb(240 205 90 / 38%);
 }
 .thread-toolbar {
   display: flex;
@@ -1183,7 +1150,7 @@ kbd {
   color: var(--muted);
   font-size: 13px;
 }
-.cm-tooltip:has(> .selection-bar) {
+.cm-editor .cm-tooltip.selection-bar {
   border: 1px solid var(--rule);
   border-radius: 6px;
   background: var(--surface);
@@ -1202,9 +1169,19 @@ kbd {
   gap: 2px;
 }
 .selection-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   border: 0;
   padding: 5px 8px;
   background: transparent;
+}
+.selection-bar kbd {
+  color: var(--muted);
+  font: 11px/1 var(--chrome);
+  padding: 3px 4px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
 }
 .selection-bar button:hover {
   background: var(--green-wash);
@@ -1272,9 +1249,9 @@ kbd {
   text-underline-offset: 5px;
 }
 .quiet[data-typing="true"] .alt-slider,
-.quiet[data-typing="true"] .cm-tooltip:has(> .selection-bar),
+.quiet[data-typing="true"] .cm-tooltip.selection-bar,
 .quiet.zen .alt-slider,
-.quiet.zen .cm-tooltip:has(> .selection-bar),
+.quiet.zen .cm-tooltip.selection-bar,
 .quiet.reviewing .alt-slider {
   visibility: hidden;
   pointer-events: none;
@@ -1546,4 +1523,20 @@ kbd {
 .alt-slider .version-row:not([aria-selected="true"]),
 .alt-slider .version-slot {
   pointer-events: auto;
+}
+
+.comments-sheet {
+  font: 13px/1.4 var(--chrome);
+  padding: 18px 24px 16px;
+  background: var(--surface);
+  border-radius: 8px 8px 0 0;
+}
+.comments-sheet .sheet-heading {
+  margin-bottom: 8px;
+}
+.comments-sheet .sheet-heading > button {
+  margin-left: auto;
+}
+.comments-sheet .message {
+  font: 16px/1.5 var(--prose);
 }

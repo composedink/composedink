@@ -86,8 +86,11 @@ try {
   await editor.press("ControlOrMeta+a");
   await editor.press("ArrowRight");
   await expect(page.locator(".source-editor")).toHaveAttribute("data-selection", "36-36");
-  await page.keyboard.insertText(" Human edit.");
+  await page.keyboard.type(" Human edit.");
   await expect(page.getByRole("status")).toHaveText("Saved");
+  await expect(page.getByRole("button", { name: "Cancel rewrite", exact: true })).toBeHidden();
+  await editor.press("F6");
+  await expect(page.getByRole("button", { name: "Cancel rewrite", exact: true })).toBeVisible();
   await expect
     .poll(() => JSON.parse(cli("cat", "editor", "--json")).text)
     .toBe("Original sentence.\n\nOther paragraph. Human edit.");

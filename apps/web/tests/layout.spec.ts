@@ -80,10 +80,10 @@ await withStudio("layout", async ({ origin, page: open, cli, json, shot, evidenc
   await expect(group).toHaveCount(0);
   evidence.groupedFeedback = { filler, groups: await feedback.locator(".rule-group").count() };
 
-  // A stash entry reads in the prose face, with Insert and Remove.
+  // Stash persists in the API and never appears in the web surface.
   const { base, text } = json("cat", "essay", "--json") as { base: string; text: string };
   const cut = "It is not clever. ";
-  cli(
+  const { item } = json(
     "stash",
     "add",
     "essay",
@@ -94,16 +94,13 @@ await withStudio("layout", async ({ origin, page: open, cli, json, shot, evidenc
     "--to",
     String(text.indexOf(cut) + cut.length),
   );
-  const item = page.locator(".stash-item");
-  await expect(item.locator(".stash-text")).toHaveText(cut.trim());
-  expect(
-    await item.locator(".stash-text").evaluate((el) => getComputedStyle(el).fontFamily),
-  ).toMatch(/Source Serif/);
-  await expect(item).toContainText("Cut just now");
-  await item.getByRole("button", { name: "Remove" }).click();
-  await expect(item).toHaveCount(0);
+  await openMore(page);
+  expect(json("stash", "list", "essay")).toMatchObject([{ id: item, text: cut }]);
+  await expect(page.locator(".stash-item")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Stash", exact: true })).toHaveCount(0);
+  cli("stash", "remove", "essay", item);
   expect(json("stash", "list", "essay")).toEqual([]);
-  evidence.stashProseRemove = true;
+  evidence.stashStaysInApiOnly = true;
 
   // The components disclosure is collapsed; the preview address hints at a missing scheme.
   const components = page.locator("details.components");

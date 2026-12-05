@@ -1,6 +1,5 @@
-import { openMore } from "./harness.ts";
 import { expect } from "@playwright/test";
-import { withStudio } from "./harness.ts";
+import { openMore, withStudio } from "./harness.ts";
 
 await withStudio(
   "alternatives-inplace",
@@ -32,7 +31,6 @@ await withStudio(
     await expect(page.locator(".cm-alt-bracket")).toHaveCount(2);
     const slider = page.locator(".alt-slider");
     const selectAlt = async () => {
-      await openMore(page);
       await openMore(page);
       await page
         .getByRole("region", { name: "Alternatives" })
@@ -207,5 +205,40 @@ await withStudio(
     await editor.press("ControlOrMeta+Shift+Enter");
     await expect.poll(() => json("cat", "flip", "--json").dim.length).toBeGreaterThan(0);
     evidence.ghostShortcut = true;
+
+    // Cancelling a draft clears it. A remote Keep during a later draft releases the slider.
+    await expect(page.locator(".cm-alt-bracket.start")).toHaveCount(1);
+    await selectAlt();
+    // A caret key exits CodeMirror’s temporary Escape-then-Tab focus mode.
+    await editor.press("ArrowRight");
+    await editor.press("Tab");
+    await expect(ownedSlot).toBeFocused();
+    await expect(ownedSlot).toHaveValue("");
+    await ownedSlot.fill("Draft for the soon-to-be-resolved range.");
+    const remaining = json("cat", "flip", "--json").alts[0].id;
+    cli("alt", "resolve", "flip", remaining);
+    await expect(slider).toBeHidden();
+    await expect(editor).toBeFocused();
+    const newest = json("cat", "flip", "--json");
+    cli(
+      "alt",
+      "propose",
+      "flip",
+      "--base",
+      newest.base,
+      "--quote",
+      "A later paragraph for scrolling.",
+      "--nth",
+      "0",
+      "--version",
+      "A fresh stack.",
+    );
+    await expect(page.locator(".cm-alt-bracket.start")).toHaveCount(1);
+    await selectAlt();
+    await editor.press("ArrowRight");
+    await editor.press("Tab");
+    await expect(ownedSlot).toBeFocused();
+    await expect(ownedSlot).toHaveValue("");
+    evidence.remoteKeepReleasesAuthoring = true;
   },
 );

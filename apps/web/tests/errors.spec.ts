@@ -1,8 +1,7 @@
-import { openMore } from "./harness.ts";
 import { expect } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { withStudio } from "./harness.ts";
+import { closeMore, openMore, withStudio } from "./harness.ts";
 // Plan 18 Task 4: one error at a time, in writer copy, beside the control that failed.
 await withStudio("errors", async ({ home, origin, page: open, cli, shot, evidence }) => {
   cli("new", "post", "plain");
@@ -98,9 +97,10 @@ await withStudio("errors", async ({ home, origin, page: open, cli, shot, evidenc
   evidence.headerNotice = true;
 
   // Over budget turns the figure to the warning colour.
-  await editor.fill(
-    "---\ntitle: Untitled\nreader: blog readers\nmedium: web\nbudget: 5\n---\n\nA short body sentence for the model to read.",
-  );
+  await page.getByRole("alert").getByRole("button", { name: "Dismiss" }).click();
+  await openMore(page);
+  await page.getByRole("spinbutton", { name: "Budget", exact: true }).fill("5");
+  await closeMore(page);
   await expect(page.getByTestId("word-count")).toHaveText("9 / 5 words");
   await expect(page.getByTestId("word-count")).toHaveClass(/over/);
   evidence.overBudget = true;

@@ -38,17 +38,21 @@ export function useQuietChrome(zen: boolean, close: () => void) {
       cancelAnimationFrame(frame);
     };
   }, []);
+  useEffect(() => {
+    const wake = () => {
+      if (!zen) {
+        setAwake(true);
+        setTyping(false);
+      }
+    };
+    window.addEventListener("pointermove", wake);
+    return () => window.removeEventListener("pointermove", wake);
+  }, [zen]);
   return {
     main,
     typing,
     awake: awake || error,
     revealSelection: () => setTyping(false),
-    onPointerMove(this: void) {
-      if (!zen) {
-        setAwake(true);
-        setTyping(false);
-      }
-    },
     onFocusCapture(this: void, event: React.FocusEvent) {
       if (event.target instanceof Element && event.target.closest(".quiet-chrome")) setAwake(true);
     },

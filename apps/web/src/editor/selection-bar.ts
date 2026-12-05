@@ -47,8 +47,17 @@ export function selectionBar(
             const button = document.createElement("button");
             button.type = "button";
             button.textContent = label;
-            if (action === "suggest") button.title = "Suggest (⌘⇧R)";
-            if (action === "dim") button.title = "Dim (⌘.)";
+            const shortcut = action === "suggest" ? "⌘⇧R" : action === "dim" ? "⌘." : undefined;
+            if (shortcut) {
+              const keys = document.createElement("kbd");
+              keys.textContent = shortcut;
+              keys.setAttribute("aria-hidden", "true");
+              button.append(keys);
+              button.setAttribute(
+                "aria-keyshortcuts",
+                action === "suggest" ? "Meta+Shift+R" : "Meta+.",
+              );
+            }
             button.addEventListener("click", () => {
               if (action === "write") {
                 form.hidden = false;

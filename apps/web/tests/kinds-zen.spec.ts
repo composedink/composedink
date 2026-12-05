@@ -126,7 +126,7 @@ try {
   await expect(page.locator(".zen-toggle")).toHaveAttribute("aria-pressed", "true");
   await expect(feedback).toBeHidden();
   await expect(page.getByRole("heading", { name: "Alternatives" })).toBeHidden();
-  await expect(page.getByRole("button", { name: "Stash selection" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Stash selection" })).toHaveCount(0);
   await expect(page.locator(".cm-soft-marker")).toHaveCount(0);
   await expect(page.getByTestId("soft-count")).toHaveCount(0);
   await expect(page.getByTestId("word-count")).toHaveText(/words$/);

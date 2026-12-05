@@ -4,10 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { authority, openStore, bind, undoSession, mcpRegistry } from "../src/node.ts";
 import type { LoroDoc } from "loro-crdt";
+import { z } from "zod";
 import { createPost, importTyping, replaceText } from "../src/model/text.ts";
-import { addVersion, altViews, flip, propose, resolve } from "../src/model/alternatives.ts";
+import {
+  addVersion,
+  alternatives,
+  altViews,
+  flip,
+  propose,
+  resolve,
+} from "../src/model/alternatives.ts";
 import { head } from "../src/model/read.ts";
-import { restore, stashList } from "../src/model/stash.ts";
+import { removeStash, restore, stashList } from "../src/model/stash.ts";
+import { anchors, authorSchema } from "../src/model/selection.ts";
 
 it("appends with attribution, preserves the showing slot and stash, rejects missing ids and undoes", async () => {
   const home = await mkdtemp(join(tmpdir(), "alt-add-"));
@@ -110,9 +119,9 @@ it("two devices append concurrently to the same alternative and converge without
 const by = { kind: "human" } as const;
 const appendedText = "Appended once.";
 
-function stack() {
+function stack(versions = ["Second."]) {
   const a = createPost("p", { kind: "post", meta: {}, text: "Lead. Original. Tail." });
-  const { alt } = propose(a, { base: head(a), view: "full", quote: "Original." }, ["Second."], by);
+  const { alt } = propose(a, { base: head(a), view: "full", quote: "Original." }, versions, by);
   if (!alt) throw Error("Expected an alternative");
   return { a, alt };
 }
@@ -153,13 +162,9 @@ it.each(operations)("preserves an append concurrent with $name", ({ name, run })
   const b = a.fork();
   addVersion(a, alt, appendedText, by);
   run(b, alt);
-  const beforeMerge = a.export({ mode: "snapshot" });
-  sync(b, a);
-  importTyping(b, beforeMerge);
-  sync(a, b);
-  sync(b, a);
-
-  expect(snapshot(a)).toEqual(snapshot(b));
+  merge(a, b);
+  const visible = copies(a);
+  expect(visible.text + visible.versions + visible.stash).toBe(1);
   const result = snapshot(a);
   const original = result.alts.find((item) => item.id === alt);
   const stashed = result.stash.filter((v) => v.text === appendedText);
@@ -186,6 +191,7 @@ it.each(operations)("does not duplicate an append already known to $name", ({ na
   sync(a, b);
 
   expect(snapshot(a)).toEqual(snapshot(b));
+  expectOneShowing(a, b);
   const result = snapshot(a);
   const inText = result.text.split(appendedText).length - 1;
   const inVersions = result.alts
@@ -204,8 +210,7 @@ it("converges when two flippers have different knowledge of a third replica's ap
   addVersion(c, alt, appendedText, by);
   sync(c, a);
   flip(a, alt, 1);
-  for (let i = 0; i < 20; i++) b.getMap("meta").set("budget", 100 + i);
-  b.commit();
+  advance(b, 20);
   flip(b, alt, 1);
 
   sync(b, c);
@@ -215,6 +220,7 @@ it("converges when two flippers have different knowledge of a third replica's ap
 
   expect(snapshot(a)).toEqual(snapshot(b));
   expect(snapshot(a)).toEqual(snapshot(c));
+  expectOneShowing(a, b, c);
   expect(altViews(a)[0].versions.filter((v) => v.text === appendedText)).toHaveLength(1);
   expect(stashList(a).filter((v) => v.text === appendedText)).toEqual([]);
 });
@@ -235,32 +241,241 @@ it("keeps the appended slot identity when flipped, edited and flipped back", () 
   ]);
 });
 
-it("restores a recovered append from the stash exactly once", () => {
-  const { a, alt } = stack();
-  const b = a.fork();
-  addVersion(a, alt, appendedText, by);
-  resolve(b, alt);
+function advance(doc: LoroDoc, operations: number) {
+  for (let i = 0; i < operations; i++) doc.getMap("meta").set("budget", 100 + i);
+  doc.commit();
+}
+
+function merge(a: LoroDoc, b: LoroDoc) {
+  const before = a.export({ mode: "snapshot" });
   sync(b, a);
+  importTyping(b, before);
   sync(a, b);
-  const entry = stashList(a).find((v) => v.text === appendedText);
-  expect(entry).toBeDefined();
-  const end = a.getText("mdx").length;
-  restore(a, entry!.id, { base: head(a), view: "full", from: end, to: end });
-  sync(a, b);
-  expect(snapshot(b)).toEqual(snapshot(a));
-  expect(a.getText("mdx").toString().split(appendedText)).toHaveLength(2);
-  expect(stashList(a).filter((v) => v.text === appendedText)).toEqual([]);
+  sync(b, a);
+  expect(snapshot(a)).toEqual(snapshot(b));
+  expectOneShowing(a, b);
+}
+
+function expectOneShowing(...docs: LoroDoc[]) {
+  for (const doc of docs)
+    for (const alt of alternatives(doc))
+      expect(alt.versions.filter((version) => version.text === undefined)).toHaveLength(1);
+}
+
+function copies(doc: LoroDoc) {
+  const text = doc.getText("mdx").toString().split(appendedText).length - 1;
+  const versions = alternatives(doc)
+    .flatMap((alt) => alt.versions)
+    .filter((v) => v.text === appendedText).length;
+  const stash = stashList(doc).filter((v) => v.text === appendedText).length;
+  return { text, versions, stash };
+}
+
+const resolveRaces = (["stash", "ghost"] as const).flatMap((rest) =>
+  (["flip", "resolve"] as const).map((later) => ({ rest, later })),
+);
+
+it.each(resolveRaces)(
+  "flips away from a showing append against Keep $rest with $later winning",
+  ({ rest, later }) => {
+    const run = (appended: boolean) => {
+      const { a, alt } = stack(appended ? undefined : ["Second.", appendedText]);
+      if (appended) addVersion(a, alt, appendedText, by);
+      flip(a, alt, 2);
+      a.setPeerId(111);
+      const b = a.fork();
+      b.setPeerId(222);
+      if (later === "flip") advance(a, 1);
+      else advance(b, 100);
+      flip(a, alt, 0);
+      resolve(b, alt, rest);
+      merge(a, b);
+      return a;
+    };
+
+    const doc = run(true);
+    if (later === "flip") {
+      expect(alternatives(doc)).toHaveLength(1);
+      expect(copies(doc).versions).toBe(1);
+    } else {
+      const base = run(false);
+      expect(alternatives(doc)).toEqual([]);
+      expect(alternatives(base)).toEqual([]);
+      expect(copies(doc)).toEqual(copies(base));
+      expect(snapshot(doc).text).toBe(snapshot(base).text);
+      expect(stashList(doc).map((v) => v.text)).toEqual(stashList(base).map((v) => v.text));
+    }
+  },
+);
+
+it.each(["flip", "resolve"] as const)(
+  "flips to an append against Keep with stash with %s winning",
+  (later) => {
+    const { a, alt } = stack();
+    addVersion(a, alt, appendedText, by);
+    const b = a.fork();
+    advance(later === "flip" ? a : b, 100);
+    flip(a, alt, 2);
+    resolve(b, alt, "stash");
+    merge(a, b);
+    if (later === "flip") expect(altViews(a)[0]).toMatchObject({ active: 2 });
+    else expect(alternatives(a)).toEqual([]);
+    const visible = copies(a);
+    expect(visible.versions + visible.stash + visible.text).toBeGreaterThanOrEqual(1);
+  },
+);
+
+it.each(["append", "base"] as const)(
+  "flips to an append against flipping to a base version with %s winning",
+  (later) => {
+    const { a, alt } = stack();
+    addVersion(a, alt, appendedText, by);
+    const b = a.fork();
+    advance(later === "append" ? a : b, 100);
+    flip(a, alt, 2);
+    flip(b, alt, 1);
+    merge(a, b);
+    expect(altViews(a)[0]).toMatchObject({ active: later === "append" ? 2 : 1 });
+    const visible = copies(a);
+    expect(visible.versions + visible.text).toBeGreaterThanOrEqual(1);
+  },
+);
+
+it.each(["restore", "remove"] as const)(
+  "does not resurrect an orphan that one replica decides to %s",
+  (operation) => {
+    const { a, alt } = stack();
+    const b = a.fork();
+    addVersion(a, alt, appendedText, by);
+    resolve(b, alt);
+    const added = a.export({ mode: "snapshot" });
+    sync(b, a);
+    advance(b, 100);
+    importTyping(b, added);
+
+    const entry = stashList(a).find((v) => v.text === appendedText);
+    expect(entry).toBeDefined();
+    expect(stashList(b).find((v) => v.text === appendedText)?.id).toBe(entry!.id);
+    if (operation === "restore") {
+      const end = a.getText("mdx").length;
+      restore(a, entry!.id, { base: head(a), view: "full", from: end, to: end });
+    } else {
+      expect(removeStash(a, entry!.id)).toEqual({ item: entry!.id, removed: true });
+    }
+    const edit = b.fork();
+    replaceText(edit, "New prefix. " + edit.getText("mdx").toString());
+    sync(edit, b);
+    merge(a, b);
+    expect(copies(a)).toEqual({ text: operation === "restore" ? 1 : 0, versions: 0, stash: 0 });
+  },
+);
+
+async function storedPost(runTest: (a: Awaited<ReturnType<typeof authority>>) => Promise<void>) {
+  const home = await mkdtemp(join(tmpdir(), "alt-append-undo-"));
+  try {
+    const a = await authority(await openStore(home));
+    await bind(a)("doc.create", { slug: "p" });
+    await a.change("p", (d) => replaceText(d, "Original."));
+    await runTest(a);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+}
+
+const proposal = (base: string) => ({
+  doc: "p",
+  at: { base, view: "full", quote: "Original." },
+  versions: ["Second."],
+  by,
 });
 
-it("keeps the stored shape of an alternative that has never had an append", () => {
+it("refuses undo of an append folded by another session and keeps both flips valid", () =>
+  storedPost(async (a) => {
+    const run = bind(a);
+    await run("alt.propose", proposal(a.read("p").base), "propose");
+    const alt = a.read("p").alts[0].id;
+    await run("alt.add", { doc: "p", alt, text: appendedText, by }, "add");
+    await run("alt.flip", { doc: "p", alt, to: 2 }, "other");
+    await expect(undoSession(a, "add")).rejects.toThrow("DetachedTarget");
+    expect(alternatives(a.get("p"))[0].versions.filter((v) => v.text === undefined)).toHaveLength(
+      1,
+    );
+    await run("alt.flip", { doc: "p", alt, to: 0 }, "other");
+    expect(a.read("p").text).toBe("Original.");
+    expect(alternatives(a.get("p"))[0].versions.filter((v) => v.text === undefined)).toHaveLength(
+      1,
+    );
+    await run("alt.flip", { doc: "p", alt, to: 2 }, "other");
+    expect(a.read("p").text).toBe(appendedText);
+    expect(alternatives(a.get("p"))[0].versions.filter((v) => v.text === undefined)).toHaveLength(
+      1,
+    );
+  }));
+
+it("shows an orphan in the stash immediately after another session undoes the proposal", () =>
+  storedPost(async (a) => {
+    const run = bind(a);
+    await run("alt.propose", proposal(a.read("p").base), "propose");
+    const alt = a.read("p").alts[0].id;
+    await run("alt.add", { doc: "p", alt, text: appendedText, by }, "add");
+    await undoSession(a, "propose");
+    expect(a.read("p").alts).toEqual([]);
+    expect(await run("stash.list", { doc: "p" })).toMatchObject([{ text: appendedText }]);
+  }));
+
+const legacyVersion = z.object({
+  text: z.string().optional(),
+  dim: z.array(z.tuple([z.number(), z.number()])).default([]),
+  by: authorSchema,
+  at: z.number(),
+});
+const legacyAlt = z.object({
+  start: z.array(z.number()),
+  end: z.array(z.number()),
+  versions: z.array(legacyVersion),
+});
+
+it("presents one stored showing slot to the legacy schema after folding an append", () => {
   const { a, alt } = stack();
-  const roots = Object.keys(a.getShallowValue()).sort();
+  addVersion(a, alt, appendedText, by);
+  flip(a, alt, 2);
+  const entry = legacyAlt.parse(a.getMap("alts").toJSON()[alt]);
+  expect(entry.versions.map((v) => v.text)).toEqual(["Original.", "Second.", undefined]);
+});
+
+it("keeps the legacy JSON through propose, flip and Keep without appends", () => {
+  const { a, alt } = stack();
+  const raw = a.getMap("alts").toJSON()[alt];
+  const original = legacyAlt.parse(raw);
+  expect(raw).toEqual({
+    ...anchors(a, 6, 15),
+    versions: [
+      { by, at: expect.any(Number), dim: [] },
+      { by, at: expect.any(Number), dim: [], text: "Second." },
+    ],
+  });
+  expect(a.getShallowValue()).not.toHaveProperty("stash");
   flip(a, alt, 1);
-  altViews(a);
-  expect(Object.keys(a.getShallowValue()).sort()).toEqual(roots);
-  expect(Object.keys(a.getMap("alts").toJSON()[alt] as object).sort()).toEqual([
-    "end",
-    "start",
-    "versions",
+  expect(a.getMap("alts").toJSON()[alt]).toEqual({
+    ...anchors(a, 6, 13),
+    versions: [
+      { ...original.versions[0], text: "Original." },
+      { by, at: original.versions[1].at, dim: [] },
+    ],
+  });
+  resolve(a, alt, "stash");
+  expect(a.getMap("alts").toJSON()).toEqual({});
+  expect(a.getMovableList("stash").toJSON()).toEqual([
+    { ...original.versions[0], text: "Original.", id: expect.any(String), reason: "alt" },
   ]);
+  expect(a.getShallowValue()).not.toHaveProperty("altAppends");
+  expect(a.getShallowValue()).not.toHaveProperty("altAppendsUsed");
+});
+
+it("reads empty alternatives and stash without creating roots", () => {
+  const doc = createPost("p");
+  const roots = doc.getShallowValue();
+  expect(altViews(doc)).toEqual([]);
+  expect(stashList(doc)).toEqual([]);
+  expect(doc.getShallowValue()).toEqual(roots);
 });

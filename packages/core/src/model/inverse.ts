@@ -70,7 +70,10 @@ export function applyInverse(doc: LoroDoc, action: Inverse) {
     doc.getMap(KEYS.meta).set("deleted", true);
     doc.commit();
   } else {
+    const appendRoot = doc.getShallowValue().altAppends;
     for (const guard of action.guards) {
+      if (guard.target === appendRoot && alternatives(doc).some((alt) => alt.folded.has(guard.key)))
+        throw Error(`DetachedTarget: append is part of an alternative: ${guard.key}`);
       const container = doc.getContainerById(guard.target);
       if (
         !(container instanceof LoroMap) ||

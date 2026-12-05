@@ -5,71 +5,63 @@ import { z } from "zod";
 import { select, authorSchema, type selectionSchema } from "./selection.ts";
 export const versionSchema = z.object({
   text: z.string().optional(),
+  key: z.string().optional(),
   dim: z.array(z.tuple([z.number(), z.number()])).default([]),
   by: authorSchema,
   at: z.number(),
 });
 export type Version = z.infer<typeof versionSchema>;
-export const stashSchema = versionSchema
-  .required({ text: true })
-  .extend({ id: z.string(), reason: z.enum(["alt", "cut", "detached"]) });
-const appendedSchema = z
-  .object({
-    order: z.number(),
-    version: versionSchema.required({ text: true }),
-  })
-  .and(
-    z.discriminatedUnion("kind", [
-      z.object({ kind: z.literal("alternative"), alt: z.string() }),
-      z.object({ kind: z.literal("stash") }),
-    ]),
-  );
-type Appended = z.infer<typeof appendedSchema>;
+const stashVersion = versionSchema.omit({ key: true }).required({ text: true });
+export const stashSchema = stashVersion.extend({
+  id: z.string(),
+  reason: z.enum(["alt", "cut", "detached"]),
+});
+const appendedSchema = z.object({
+  alt: z.string(),
+  order: z.number(),
+  version: stashVersion,
+});
 
-function appendEntries(doc: LoroDoc) {
-  if (!doc.getShallowValue().altAppends) return [];
+export function appendedVersions(doc: LoroDoc) {
+  const roots = doc.getShallowValue();
+  if (!roots.altAppends) return [];
+  const used = roots.altAppendsUsed ? doc.getMap("altAppendsUsed") : undefined;
   return doc
     .getMap("altAppends")
     .entries()
-    .map(([id, value]) => ({ id, entry: appendedSchema.parse(value) }))
-    .sort((a, b) => a.entry.order - b.entry.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .filter(([key]) => used?.get(key) !== true)
+    .map(([key, value]) => ({ key, ...appendedSchema.parse(value) }))
+    .sort((a, b) => a.order - b.order || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
-export function appendedVersions(doc: LoroDoc) {
-  return appendEntries(doc).flatMap(({ id, entry }) =>
-    entry.kind === "alternative" ? [{ id, ...entry }] : [],
-  );
+export function addAppend(doc: LoroDoc, entry: z.infer<typeof appendedSchema>) {
+  doc.getMap("altAppends").set(crypto.randomUUID(), entry);
 }
 
-export function writeAppend(doc: LoroDoc, id: string, entry: Appended) {
-  doc.getMap("altAppends").set(id, entry);
+export function useAppend(doc: LoroDoc, key: string) {
+  const used = doc.getMap("altAppendsUsed");
+  if (used.get(key) !== true) used.set(key, true);
 }
 
-export function discardAppend(doc: LoroDoc, id: string) {
-  doc.getMap("altAppends").delete(id);
-}
-
-export function stashAppend(doc: LoroDoc, id: string, order: number, version: Version) {
-  if (version.text === undefined) discardAppend(doc, id);
-  else writeAppend(doc, id, { kind: "stash", order, version: { ...version, text: version.text } });
+function storedStash(doc: LoroDoc) {
+  return doc.getShallowValue().stash ? doc.getMovableList("stash") : undefined;
 }
 
 export function stashList(doc: LoroDoc) {
+  const list = storedStash(doc);
+  const alts = doc.getShallowValue().alts ? doc.getMap("alts") : undefined;
   return [
-    ...doc
-      .getMovableList("stash")
-      .toArray()
-      .map((v) => stashSchema.parse(v)),
-    ...appendEntries(doc).flatMap(({ id, entry }) =>
-      entry.kind === "stash" ? [{ ...entry.version, id, reason: "alt" as const }] : [],
+    ...(list?.toArray() ?? []).map((v) => stashSchema.parse(v)),
+    ...appendedVersions(doc).flatMap(({ key, alt, version }) =>
+      alts?.get(alt) === undefined ? [{ ...version, id: key, reason: "alt" as const }] : [],
     ),
   ];
 }
 
 function deleteStash(doc: LoroDoc, id: string, index: number) {
-  const list = doc.getMovableList("stash");
-  if (index < list.length) list.delete(index, 1);
-  else discardAppend(doc, id);
+  const list = storedStash(doc);
+  if (list && index < list.length) list.delete(index, 1);
+  else useAppend(doc, id);
 }
 export function stash(
   doc: LoroDoc,
@@ -78,7 +70,8 @@ export function stash(
   id: string = crypto.randomUUID(),
 ) {
   if (v.text === undefined) return;
-  doc.getMovableList("stash").push({ ...v, text: v.text, id, reason });
+  const { key: _key, ...entry } = v;
+  doc.getMovableList("stash").push({ ...entry, text: v.text, id, reason });
   return id;
 }
 export function snippet(doc: LoroDoc, from: number, to: number) {

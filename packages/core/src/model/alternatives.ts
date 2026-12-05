@@ -4,20 +4,18 @@ import { LoroList, LoroMap, type LoroDoc } from "loro-crdt";
 import { z } from "zod";
 import { anchors, interval, select, type Author, selectionSchema } from "./selection.ts";
 import {
+  addAppend,
   appendedVersions,
-  discardAppend,
   stash,
-  stashAppend,
   snippet,
+  useAppend,
   versionSchema,
-  writeAppend,
   type Version,
 } from "./stash.ts";
 export const altSchema = z.object({
   start: z.array(z.number()),
   end: z.array(z.number()),
   versions: z.array(versionSchema),
-  showingAppend: z.string().optional(),
 });
 export function readAlternative(
   id: string,
@@ -25,26 +23,18 @@ export function readAlternative(
   appends: ReturnType<typeof appendedVersions>,
 ) {
   const entry = altSchema.parse(value instanceof LoroMap ? value.toJSON() : value);
-  const own = appends.filter((v) => v.alt === id);
-  const versions: Version[] = [
+  const folded = new Set(entry.versions.flatMap(({ key }) => (key === undefined ? [] : [key])));
+  const versions = [
     ...entry.versions,
-    ...own.map(({ id, version }) => {
-      if (id !== entry.showingAppend) return version;
-      const { text: _text, ...slot } = version;
-      return slot;
-    }),
+    ...appends
+      .filter((v) => v.alt === id && !folded.has(v.key))
+      .map(({ key, version }) => ({ ...version, key })),
   ];
-  return {
-    id,
-    start: entry.start,
-    end: entry.end,
-    baseCount: entry.versions.length,
-    appends: own,
-    versions,
-  };
+  return { ...entry, id, folded, versions };
 }
 
 export function alternatives(doc: LoroDoc) {
+  if (!doc.getShallowValue().alts) return [];
   const appends = appendedVersions(doc);
   return doc
     .getMap("alts")
@@ -52,11 +42,14 @@ export function alternatives(doc: LoroDoc) {
     .map(([id, value]) => readAlternative(id, value, appends));
 }
 
-export function stashAlternative(doc: LoroDoc, alt: ReturnType<typeof readAlternative>) {
-  for (const v of alt.versions.slice(0, alt.baseCount)) stash(doc, v, "alt");
-  for (const [i, append] of alt.appends.entries())
-    stashAppend(doc, append.id, append.order, alt.versions[alt.baseCount + i]);
+function removeAlternative(doc: LoroDoc, alt: ReturnType<typeof readAlternative>) {
+  for (const { key } of alt.versions) if (key !== undefined) useAppend(doc, key);
   doc.getMap("alts").delete(alt.id);
+}
+
+export function stashAlternative(doc: LoroDoc, alt: ReturnType<typeof readAlternative>) {
+  for (const v of alt.versions) stash(doc, v, "alt");
+  removeAlternative(doc, alt);
 }
 export function altViews(doc: LoroDoc) {
   return alternatives(doc).map((a) => ({
@@ -64,25 +57,17 @@ export function altViews(doc: LoroDoc) {
     ...interval(doc, a),
     active: a.versions.findIndex((v) => v.text === undefined),
     count: a.versions.length,
-    versions: a.versions.map((v) => ({
+    versions: a.versions.map(({ key: _key, ...v }) => ({
       ...v,
       ...(v.text === undefined ? snippet(doc, interval(doc, a).from, interval(doc, a).to) : {}),
     })),
   }));
 }
-function write(
-  doc: LoroDoc,
-  id: string,
-  from: number,
-  to: number,
-  versions: Version[],
-  showingAppend?: string,
-) {
+function write(doc: LoroDoc, id: string, from: number, to: number, versions: Version[]) {
   const a = doc.getMap("alts").setContainer(id, new LoroMap());
   const cursors = anchors(doc, from, to);
   a.set("start", cursors.start);
   a.set("end", cursors.end);
-  if (showingAppend) a.set("showingAppend", showingAppend);
   const list = a.setContainer("versions", new LoroList());
   for (const v of versions) list.push(v);
 }
@@ -164,9 +149,8 @@ export function addVersion(doc: LoroDoc, id: string, text: string, by: Author) {
   if (!(alt instanceof LoroMap)) throw Error("UnknownAlt");
   const versions = alt.get("versions");
   if (!(versions instanceof LoroList)) throw Error("InvalidInvariant: alternative versions");
-  const index = versions.length + appendedVersions(doc).filter((item) => item.alt === id).length;
-  writeAppend(doc, crypto.randomUUID(), {
-    kind: "alternative",
+  const index = readAlternative(id, alt, appendedVersions(doc)).versions.length;
+  addAppend(doc, {
     alt: id,
     order: index,
     version: { text, dim: [], by, at: Date.now() },
@@ -186,13 +170,7 @@ export function flip(doc: LoroDoc, id: string, to: number | "next" | "prev") {
   const chosen = a.versions[index];
   if (!chosen) throw Error("InvalidInvariant: version index");
   if (index === active) return { active };
-  const leaving = a.appends[active - a.baseCount];
-  const showing = snippet(doc, r.from, r.to);
-  a.versions[active] = { ...a.versions[active], ...showing };
-  if (leaving) {
-    const { id: key, ...entry } = leaving;
-    writeAppend(doc, key, { ...entry, version: { ...entry.version, ...showing } });
-  }
+  a.versions[active] = { ...a.versions[active], ...snippet(doc, r.from, r.to) };
   const text = doc.getText("mdx");
   text.delete(r.from, Math.max(0, r.to - r.from));
   if (chosen.text) {
@@ -203,14 +181,7 @@ export function flip(doc: LoroDoc, id: string, to: number | "next" | "prev") {
   for (const [f, t] of chosen.dim) text.mark({ start: r.from + f, end: r.from + t }, "dim", true);
   const { text: _text, ...slot } = chosen;
   a.versions[index] = slot;
-  write(
-    doc,
-    id,
-    r.from,
-    r.from + (chosen.text?.length ?? 0),
-    a.versions.slice(0, a.baseCount),
-    a.appends[index - a.baseCount]?.id,
-  );
+  write(doc, id, r.from, r.from + (chosen.text?.length ?? 0), a.versions);
   doc.commit();
   return { active: index };
 }
@@ -225,8 +196,7 @@ export function resolve(doc: LoroDoc, id: string, rest: "stash" | "ghost" = "sta
         insertSnippet(doc, at, { text: v.text, dim: v.text.length ? [[0, v.text.length]] : [] });
         at += v.text.length;
       }
-    for (const append of a.appends) discardAppend(doc, append.id);
-    doc.getMap("alts").delete(id);
+    removeAlternative(doc, a);
   }
   doc.commit();
 }

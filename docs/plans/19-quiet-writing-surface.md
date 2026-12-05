@@ -122,3 +122,15 @@
 - The first recursive run caught raw text mutations in the replica test fixture. The fixture now uses the model's text-edit helper. A browser rerun caught the selection test reading the tooltip before CodeMirror had positioned it. The test now waits for the same placement assertion to pass.
 
 - The final sequence passed formatting, lint and types for 261 files, all 9 recursive tasks with 185 core tests, all 17 web e2e specifications, web build, all 3 desktop package tasks and both desktop smoke checks. Neither sync test required a retry. The web build retained its chunk-size warning. Logs are in `tmp/quiet-gates/` with the `fixwave-` prefix.
+
+### 2026-12-05 — Append storage redesign
+
+- An append record keeps its original text under a write-once key. Flip folds the presented versions into the alternative entry with their keys and keeps exactly one showing slot in that entry. A losing entry write leaves any still-unused append available from its record.
+- Resolve, absorb and dissolve mark the append keys they can see as used. Resolve with stash keeps moving inactive versions to the movable list. An orphan is derived on read from an unused record whose alternative is absent. Restore and remove set the same used flag, so another replica's read cannot bring the item back. These reads preserve the existing root containers.
+- Operation undo rejects deleting an append whose key has been folded into an entry. Undoing a proposal with a later append exposes the orphan immediately. The pre-plan schema still reads a folded append's showing slot, and propose, flip and Keep retain the pre-plan JSON shape on documents without appends.
+- When a flip away from the showing text races with Keep and the Keep deletion wins, the losing flip can remove the text from the prose while the deleted entry held the parked copy. The same loss occurs for a base version at `e573f20`. The tests assert parity for this pre-existing race and require the appended version to survive when the flip entry wins.
+- The replica and cross-session regressions reproduced nine failures on `ff60493`. The redesigned model passed the focused alternative suite, including independent orphan restore and remove, both merge orders for flip and Keep, and legacy reading.
+
+- A replica probe observed a copy in the prose and an inactive version when two flips raced, and a copy in the prose and the stash when a flip to the append raced with Keep and stash. Each operation writes its own copy. An orphan read performs no write.
+
+- The ordered gates passed formatting, lint and types for 261 files, all 9 recursive tasks with 198 core tests, all 17 web e2e specifications, web build, all 3 desktop package tasks and both desktop smoke checks. No sync retry was needed. Web build retained its chunk-size warning. Logs are in `tmp/quiet-gates/` with the `wave3-` prefix.

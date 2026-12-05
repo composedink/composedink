@@ -48,7 +48,12 @@ export function alternativeWidget(
           from: tr.changes.mapPos(a.from, -1),
           to: tr.changes.mapPos(a.to, 1),
         }));
-      let next = { ...value, alts, dismissed: tr.selection ? false : value.dismissed };
+      let next = {
+        ...value,
+        alts,
+        hover: tr.selection ? null : value.hover,
+        dismissed: tr.selection ? false : value.dismissed,
+      };
       for (const e of tr.effects) {
         if (e.is(setAlternatives)) next.alts = e.value;
         if (e.is(hover)) {

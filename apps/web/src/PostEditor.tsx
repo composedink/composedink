@@ -103,6 +103,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
     "rest",
   );
   const closeSurface = () => setSurface("rest");
+  const surfaceNow = useRef(surface);
   const [replyLine, setReplyLine] = useState<HTMLDivElement | null>(null);
   const [selectionWords, setSelectionWords] = useState(0);
   const [settingFields, setSettingFields] = useState<Field[]>(["title"]);
@@ -182,17 +183,19 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
   }, [zen]);
   // Threads keep syncing while the sheet is closed or zen hides their marks.
   useEffect(() => {
+    surfaceNow.current = surface;
     filterNow.current = filter;
     activeNow.current = active;
     editorView.current?.dispatch({});
-  }, [filter, active, zen]);
+  }, [filter, active, zen, surface]);
   useEffect(() => {
+    if (surface !== "comments") return;
     const thread = liveThreads.current.find((t) => t.thread === active);
     if (thread?.from !== null && thread?.from !== undefined)
       editorView.current?.dispatch({
         effects: EditorView.scrollIntoView(thread.from, { y: "center" }),
       });
-  }, [active]);
+  }, [active, surface]);
   // Written, never read at startup: the desktop smoke reads the last-opened slug from here.
   useEffect(() => localStorage.setItem("composed.selectedDocument", id), [id]);
   const [title, setTitle] = useState(id);
@@ -310,7 +313,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
             ),
             threadHighlights(() => ({
               shown: zenNow.current ? [] : shownThreads(liveThreads.current, filterNow.current),
-              active: activeNow.current,
+              active: surfaceNow.current === "comments" ? activeNow.current : null,
             })),
             EditorView.domEventHandlers({
               click: (event) => {
@@ -749,6 +752,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
                 filter={filter}
                 active={active}
                 onActive={setActive}
+                open={surface === "comments"}
                 replyLine={replyLine}
               />
             )}

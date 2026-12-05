@@ -1539,3 +1539,11 @@ kbd {
 .comments-sheet .thread.active {
   box-shadow: none;
 }
+
+.alt-slider {
+  pointer-events: none;
+}
+.alt-slider .version-row:not([aria-selected="true"]),
+.alt-slider .version-slot {
+  pointer-events: auto;
+}

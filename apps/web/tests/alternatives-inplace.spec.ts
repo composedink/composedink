@@ -45,6 +45,17 @@ await withStudio(
     await expect(slider.getByRole("option", { selected: true })).toHaveAccessibleName(
       "The homepage is a Nokia 3310.",
     );
+    const liveRow = await slider.getByRole("option", { selected: true }).boundingBox();
+    const point = { x: liveRow!.x + 20, y: liveRow!.y + liveRow!.height / 2 };
+    expect(
+      await page.evaluate(
+        ({ x, y }) => !!document.elementFromPoint(x, y)?.closest(".cm-content"),
+        point,
+      ),
+    ).toBe(true);
+    await page.mouse.click(point.x, point.y);
+    await expect(editor).toBeFocused();
+    evidence.currentPassageReceivesClicks = true;
     const before = await slider.boundingBox();
     await editor.press("Alt+ArrowDown");
     await expect(editor).toContainText("Meet the homepage: a Nokia 3310.");
@@ -187,6 +198,9 @@ await withStudio(
     await expect(ownedSlot).toBeFocused();
     await expect(ownedSlot).toHaveValue("This draft belongs to the first stack.");
     await ownedSlot.press("Escape");
+    await editor.press("ArrowRight");
+    await expect(slider).toHaveAttribute("data-alt", owner);
+    evidence.latestCaretOwnsSlider = true;
     evidence.authoringStaysWithItsStack = true;
     await page.setViewportSize({ width: 1280, height: 800 });
     await editor.focus();

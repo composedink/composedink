@@ -146,6 +146,8 @@ function ThreadCard({
   onGo,
   style,
   replyLine,
+  reply,
+  onReply: setReply,
 }: Omit<Common, "view"> & {
   thread: Thread;
   active: boolean;
@@ -155,8 +157,9 @@ function ThreadCard({
   onGo?: () => void;
   style?: React.CSSProperties;
   replyLine?: HTMLElement | null;
+  reply: string;
+  onReply: (text: string) => void;
 }) {
-  const [reply, setReply] = useState("");
   const { shown, fail, clear } = useNotice();
   useEffect(() => {
     replyLine?.querySelector<HTMLInputElement>("input")?.focus();
@@ -248,7 +251,9 @@ export function ThreadColumn({
   active,
   onActive,
   replyLine,
+  open,
 }: Common & {
+  open: boolean;
   threads: Thread[];
   requests: FeedbackRequest[];
   filter: ThreadFilter;
@@ -256,11 +261,15 @@ export function ThreadColumn({
   onActive: (thread: string) => void;
   replyLine?: HTMLElement | null;
 }) {
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const candidates = [
     ...shownThreads(threads, filter),
     ...threads.filter((t) => t.state === "detached"),
   ];
   const current = candidates.find((t) => t.thread === active) ?? candidates[0];
+  useEffect(() => {
+    if (open && current && current.thread !== active) onActive(current.thread);
+  }, [open, current?.thread, active]);
   const index = current ? candidates.indexOf(current) : 0;
   const questions = new Map(requests.flatMap((r) => r.questions.map((q) => [q.id, q.text])));
   const go = (t: Thread) => {
@@ -292,6 +301,9 @@ export function ThreadColumn({
       )}
       {current ? (
         <ThreadCard
+          key={current.thread}
+          reply={drafts[current.thread] ?? ""}
+          onReply={(text) => setDrafts((d) => ({ ...d, [current.thread]: text }))}
           id={id}
           thread={current}
           transport={transport}

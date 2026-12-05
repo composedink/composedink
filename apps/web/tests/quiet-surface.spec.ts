@@ -59,6 +59,7 @@ await withStudio("quiet-surface", async ({ origin, page: open, cli, json, eviden
     .getByRole("region", { name: "Comment sheet" })
     .getByRole("button", { name: "Done", exact: true })
     .click();
+  await expect(page.locator(".cm-thread-active")).toHaveCount(0);
   evidence.commentsRiseAndReplyInLine = true;
   await openMore(page);
   await page.locator(".zen-toggle").click();

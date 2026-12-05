@@ -211,6 +211,20 @@ try {
   await expect(column.locator(`[data-thread="${gamma}"]`)).toContainText("And gamma?");
   await showThread(page, beta);
   await expect(column.locator(`[data-thread="${beta}"]`)).toContainText("Because.");
+  const replyLine = page
+    .locator(".writing-line")
+    .getByRole("textbox", { name: "Reply", exact: true });
+  await showThread(page, gamma);
+  await replyLine.fill("Gamma draft");
+  await showThread(page, beta);
+  await expect(replyLine).toHaveValue("");
+  await replyLine.fill("Beta draft");
+  await showThread(page, gamma);
+  await expect(replyLine).toHaveValue("Gamma draft");
+  await showThread(page, beta);
+  await expect(replyLine).toHaveValue("Beta draft");
+  await replyLine.fill("");
+  evidence.replyDraftsStayWithTheirThread = true;
   evidence.oneConversationAtATime = true;
 
   // A comment far down the document stays aligned after scrolling and re-wrapping.
@@ -255,6 +269,7 @@ try {
   await page.locator(".writing-line").getByRole("button", { name: "Resolve", exact: true }).click();
   await expect(column.locator(`.thread[data-thread="${beta}"]`)).toHaveCount(0);
   await expect(page.locator(`.cm-thread[data-thread="${beta}"]`)).toHaveCount(0);
+  await expect(page.locator(`.cm-thread-active[data-thread="${gamma}"]`)).toHaveText("gamma");
   await page.getByRole("combobox", { name: "Comment filter" }).selectOption("resolved");
   await expect(column.locator(`.thread[data-thread="${beta}"]`)).toHaveAttribute(
     "data-state",

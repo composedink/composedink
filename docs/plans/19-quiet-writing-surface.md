@@ -15,7 +15,7 @@
 - [x] 3. Selection actions appear under the selection endpoint and remain keyboard accessible.
 - [x] 4. Replace header, aids and status bar with the waking 46px line, sequential Review, comments sheet and More; preserve settings writes, shared counts, one Notice and keyboard operations.
 - [x] 5. Remove stash from web UI while preserving core, CLI, MCP and keep semantics.
-- [ ] Final gates, eight 1280×800 real-app screenshots, implementation report and open decisions.
+- [x] Final gates, eight 1280×800 real-app screenshots, implementation report and open decisions.
 
 ### Decisions
 
@@ -83,3 +83,10 @@
 - Matched the comment sheet and inactive comment underline to the proposal, made Suggest and Dim keys visible, and moved pointer wake to the viewport so it works in a wide window's margins. The over-budget spec now edits the Budget field in More and verifies the warning beside the count. The separate settings spec still covers replacing the whole document.
 - Removing an alternative remotely clears the active authoring slot and returns focus to the editor. Escape clears unsent text, and the slot input sits outside the accessible options list.
 - The pending rewrite control hides while typing and returns when the line wakes. The rewrite and selection specs passed focused rechecks after those last presentation changes, and the refreshed screenshots show the styled selection bar.
+
+### 2026-12-05 — Final verification
+
+- `mise exec -- vp check --fix` passed with no warnings, lint errors or type errors. `mise exec -- vp run -r test` passed all 9 tasks, including 171 core tests and both repository boundary tests.
+- `mise exec -- vp run composed-web#e2e` passed all 17 specifications. The slider case verifies geometry through wrapping, resize and scroll, actual text replacement, keyboard authoring, remote edits and remote Keep during a draft. The quiet-surface case verifies pointer and keyboard wake, sequential Review, comments and replies, zen, notices and reduced motion. Focused rewrite and selection rechecks passed after the final presentation adjustments.
+- `mise exec -- vp run composed-web#build` passed with the existing chunk-size warning. `mise exec -- vp run composed-desktop#package` passed and bundled the refreshed web assets. `mise exec -- vp run composed-desktop#smoke` passed both the packaged runtime and native GUI checks. The initial native run hit AppleScript error -1700 while accessing the Home link. The final harness evaluates the accessibility list before iterating and targets the Post text field, then verifies that native typing reaches the CLI and persists after relaunch.
+- Eight 1280×800 screenshots from the running studio are in `tmp/quiet-shots/`. The screenshots cover rest, wake, word flip, sentence flip, version entry, selection, Review and comments. The chrome text colors range from 4.91:1 to 12.52:1 against the paper. Logs for all gates and the earlier failed attempts are in `tmp/quiet-gates/`.

@@ -74,33 +74,43 @@ if (/<key>CGSSessionScreenIsLocked<\/key>\s*<true\s*\/>/.test(session.stdout)) {
           ),
         ) > 0,
     );
-    // Cold open shows Home (plan 18): open the post from its row before typing.
-    await apple(`tell application "System Events"
-    tell (first process whose unix id is ${pid})
-      set frontmost to true
-      repeat with element in (entire contents of window 1)
-        if role of element is "AXLink" and (description of element contains "Untitled" or title of element contains "Untitled") then
-          perform action "AXPress" of element
-          exit repeat
-        end if
-      end repeat
-    end tell
-  end tell`);
-    await delay(1500);
-    await apple(`tell application "System Events"
-    tell (first process whose unix id is ${pid})
-      set frontmost to true
-      set candidates to entire contents of window 1
-      repeat with element in candidates
-        if role of element is "AXTextArea" then
-          set focused of element to true
-          exit repeat
-        end if
-      end repeat
-      keystroke "a" using command down
-      keystroke ${JSON.stringify(sentence)}
-    end tell
-  end tell`);
+    // AppleScript loop variables are references into the evaluated list of accessibility elements.
+    const inWindow = (commands: string) =>
+      apple(`tell application "System Events"
+      tell (first process whose unix id is ${pid})
+        set frontmost to true
+        set candidates to get entire contents of window 1
+        repeat with itemRef in candidates
+          set candidate to contents of itemRef
+          ${commands}
+        end repeat
+        return false
+      end tell
+    end tell`);
+    await wait(
+      async () =>
+        (
+          await inWindow(`if role of candidate is "AXLink" then
+      if description of candidate contains "Untitled" or title of candidate contains "Untitled" then
+        perform action "AXPress" of candidate
+        return true
+      end if
+    end if`)
+        ).trim() === "true",
+    );
+    await wait(
+      async () =>
+        (
+          await inWindow(`if role of candidate is "AXTextArea" then
+      if description of candidate is "Post text" or title of candidate is "Post text" then
+        set focused of candidate to true
+        keystroke "a" using command down
+        keystroke ${JSON.stringify(sentence)}
+        return true
+      end if
+    end if`)
+        ).trim() === "true",
+    );
     await wait(async () => (await run("cat", "tracer")).includes(sentence));
     const coldWindowEditMs = performance.now() - start;
     await exec("/usr/sbin/screencapture", ["-x", join(evidence, "typed.png")]);

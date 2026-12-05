@@ -1,11 +1,13 @@
 import { LoroMap, type LoroDoc } from "loro-crdt";
-import { alternatives, altSchema } from "./alternatives.ts";
+import { alternatives, readAlternative, stashAlternative } from "./alternatives.ts";
 import { interval, authorSchema } from "./selection.ts";
-import { stash, versionSchema } from "./stash.ts";
+import { appendedVersions, stash, stashAppend, versionSchema } from "./stash.ts";
 export function normalizeAlternatives(doc: LoroDoc) {
-  for (const [id, value] of doc.getMap("alts").entries()) {
+  const appends = appendedVersions(doc);
+  const alts = doc.getMap("alts");
+  for (const [id, value] of alts.entries()) {
     try {
-      const a = altSchema.parse(value instanceof LoroMap ? value.toJSON() : value);
+      const a = readAlternative(id, value, appends);
       interval(doc, a);
       if (a.versions.filter((v) => v.text === undefined).length === 1) continue;
     } catch {}
@@ -24,8 +26,11 @@ export function normalizeAlternatives(doc: LoroDoc) {
           );
         }
       }
-    doc.getMap("alts").delete(id);
+    alts.delete(id);
   }
+  for (const append of appends)
+    if (alts.get(append.alt) === undefined)
+      stashAppend(doc, append.id, append.order, append.version);
   doc.commit();
 }
 export function dissolveCrossed(doc: LoroDoc, before: LoroDoc) {
@@ -58,8 +63,7 @@ export function dissolveCrossed(doc: LoroDoc, before: LoroDoc) {
           (e.from <= r.from && e.to >= r.to),
       )
     ) {
-      for (const v of a.versions) stash(doc, v, "alt");
-      doc.getMap("alts").delete(a.id);
+      stashAlternative(doc, a);
     }
   }
 }

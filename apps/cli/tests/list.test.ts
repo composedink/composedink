@@ -120,7 +120,6 @@ it("composed list, composed stash remove, and a model request with no model set 
     expect(json(["stash", "list", "newer"])).toEqual([]);
     const reply = await client.callTool({ name: "doc_list", arguments: {} });
     const [content] = reply.content as { text: string }[];
-    // The stash edits made "older" the most recently updated post.
     expect(JSON.parse(content.text).docs.map((d: { id: string }) => d.id)).toEqual([
       "newer",
       "older",

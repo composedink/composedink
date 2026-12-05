@@ -13,11 +13,63 @@ export type Version = z.infer<typeof versionSchema>;
 export const stashSchema = versionSchema
   .required({ text: true })
   .extend({ id: z.string(), reason: z.enum(["alt", "cut", "detached"]) });
-export function stashList(doc: LoroDoc) {
+const appendedSchema = z
+  .object({
+    order: z.number(),
+    version: versionSchema.required({ text: true }),
+  })
+  .and(
+    z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("alternative"), alt: z.string() }),
+      z.object({ kind: z.literal("stash") }),
+    ]),
+  );
+type Appended = z.infer<typeof appendedSchema>;
+
+function appendEntries(doc: LoroDoc) {
+  if (!doc.getShallowValue().altAppends) return [];
   return doc
-    .getMovableList("stash")
-    .toArray()
-    .map((v) => stashSchema.parse(v));
+    .getMap("altAppends")
+    .entries()
+    .map(([id, value]) => ({ id, entry: appendedSchema.parse(value) }))
+    .sort((a, b) => a.entry.order - b.entry.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+export function appendedVersions(doc: LoroDoc) {
+  return appendEntries(doc).flatMap(({ id, entry }) =>
+    entry.kind === "alternative" ? [{ id, ...entry }] : [],
+  );
+}
+
+export function writeAppend(doc: LoroDoc, id: string, entry: Appended) {
+  doc.getMap("altAppends").set(id, entry);
+}
+
+export function discardAppend(doc: LoroDoc, id: string) {
+  doc.getMap("altAppends").delete(id);
+}
+
+export function stashAppend(doc: LoroDoc, id: string, order: number, version: Version) {
+  if (version.text === undefined) discardAppend(doc, id);
+  else writeAppend(doc, id, { kind: "stash", order, version: { ...version, text: version.text } });
+}
+
+export function stashList(doc: LoroDoc) {
+  return [
+    ...doc
+      .getMovableList("stash")
+      .toArray()
+      .map((v) => stashSchema.parse(v)),
+    ...appendEntries(doc).flatMap(({ id, entry }) =>
+      entry.kind === "stash" ? [{ ...entry.version, id, reason: "alt" as const }] : [],
+    ),
+  ];
+}
+
+function deleteStash(doc: LoroDoc, id: string, index: number) {
+  const list = doc.getMovableList("stash");
+  if (index < list.length) list.delete(index, 1);
+  else discardAppend(doc, id);
 }
 export function stash(
   doc: LoroDoc,
@@ -65,7 +117,7 @@ export function restore(doc: LoroDoc, id: string, at: z.infer<typeof selectionSc
     if (doc.getText("mdx").length !== 0)
       throw Error("DetachedTarget: empty insertion anchor changed");
     insertSnippet(doc, 0, list[index]);
-    doc.getMovableList("stash").delete(index, 1);
+    deleteStash(doc, id, index);
     doc.commit();
     return;
   }
@@ -88,14 +140,14 @@ export function restore(doc: LoroDoc, id: string, at: z.infer<typeof selectionSc
         : 0),
     list[index],
   );
-  doc.getMovableList("stash").delete(index, 1);
+  deleteStash(doc, id, index);
   doc.commit();
 }
 /** Deletes a stash entry by id; removing an entry that is already gone changes nothing. */
 export function removeStash(doc: LoroDoc, id: string) {
   const index = stashList(doc).findIndex((v) => v.id === id);
   if (index < 0) return { item: id, removed: false };
-  doc.getMovableList("stash").delete(index, 1);
+  deleteStash(doc, id, index);
   doc.commit();
   return { item: id, removed: true };
 }

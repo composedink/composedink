@@ -3,20 +3,60 @@ import { proposalVersion } from "./proposal.ts";
 import { LoroList, LoroMap, type LoroDoc } from "loro-crdt";
 import { z } from "zod";
 import { anchors, interval, select, type Author, selectionSchema } from "./selection.ts";
-import { stash, snippet, versionSchema, type Version } from "./stash.ts";
+import {
+  appendedVersions,
+  discardAppend,
+  stash,
+  stashAppend,
+  snippet,
+  versionSchema,
+  writeAppend,
+  type Version,
+} from "./stash.ts";
 export const altSchema = z.object({
   start: z.array(z.number()),
   end: z.array(z.number()),
   versions: z.array(versionSchema),
+  showingAppend: z.string().optional(),
 });
+export function readAlternative(
+  id: string,
+  value: unknown,
+  appends: ReturnType<typeof appendedVersions>,
+) {
+  const entry = altSchema.parse(value instanceof LoroMap ? value.toJSON() : value);
+  const own = appends.filter((v) => v.alt === id);
+  const versions: Version[] = [
+    ...entry.versions,
+    ...own.map(({ id, version }) => {
+      if (id !== entry.showingAppend) return version;
+      const { text: _text, ...slot } = version;
+      return slot;
+    }),
+  ];
+  return {
+    id,
+    start: entry.start,
+    end: entry.end,
+    baseCount: entry.versions.length,
+    appends: own,
+    versions,
+  };
+}
+
 export function alternatives(doc: LoroDoc) {
+  const appends = appendedVersions(doc);
   return doc
     .getMap("alts")
     .entries()
-    .map(([id, value]) => ({
-      id,
-      ...altSchema.parse(value instanceof LoroMap ? value.toJSON() : value),
-    }));
+    .map(([id, value]) => readAlternative(id, value, appends));
+}
+
+export function stashAlternative(doc: LoroDoc, alt: ReturnType<typeof readAlternative>) {
+  for (const v of alt.versions.slice(0, alt.baseCount)) stash(doc, v, "alt");
+  for (const [i, append] of alt.appends.entries())
+    stashAppend(doc, append.id, append.order, alt.versions[alt.baseCount + i]);
+  doc.getMap("alts").delete(alt.id);
 }
 export function altViews(doc: LoroDoc) {
   return alternatives(doc).map((a) => ({
@@ -30,11 +70,19 @@ export function altViews(doc: LoroDoc) {
     })),
   }));
 }
-function write(doc: LoroDoc, id: string, from: number, to: number, versions: Version[]) {
+function write(
+  doc: LoroDoc,
+  id: string,
+  from: number,
+  to: number,
+  versions: Version[],
+  showingAppend?: string,
+) {
   const a = doc.getMap("alts").setContainer(id, new LoroMap());
   const cursors = anchors(doc, from, to);
   a.set("start", cursors.start);
   a.set("end", cursors.end);
+  if (showingAppend) a.set("showingAppend", showingAppend);
   const list = a.setContainer("versions", new LoroList());
   for (const v of versions) list.push(v);
 }
@@ -70,11 +118,7 @@ export function attach(doc: LoroDoc, from: number, to: number, versions: Version
       ]),
     ],
   }));
-  for (const a of alternatives(doc))
-    if (absorbed.has(a.id)) {
-      for (const v of a.versions) stash(doc, v, "alt");
-      doc.getMap("alts").delete(a.id);
-    }
+  for (const a of alternatives(doc)) if (absorbed.has(a.id)) stashAlternative(doc, a);
   const id = crypto.randomUUID();
   write(doc, id, from, to, [{ by, at: Date.now(), dim: [] }, ...versions]);
   doc.commit();
@@ -120,8 +164,13 @@ export function addVersion(doc: LoroDoc, id: string, text: string, by: Author) {
   if (!(alt instanceof LoroMap)) throw Error("UnknownAlt");
   const versions = alt.get("versions");
   if (!(versions instanceof LoroList)) throw Error("InvalidInvariant: alternative versions");
-  const index = versions.length;
-  versions.push({ text, dim: [], by, at: Date.now() });
+  const index = versions.length + appendedVersions(doc).filter((item) => item.alt === id).length;
+  writeAppend(doc, crypto.randomUUID(), {
+    kind: "alternative",
+    alt: id,
+    order: index,
+    version: { text, dim: [], by, at: Date.now() },
+  });
   doc.commit();
   return { alt: id, index };
 }
@@ -137,7 +186,13 @@ export function flip(doc: LoroDoc, id: string, to: number | "next" | "prev") {
   const chosen = a.versions[index];
   if (!chosen) throw Error("InvalidInvariant: version index");
   if (index === active) return { active };
-  a.versions[active] = { ...a.versions[active], ...snippet(doc, r.from, r.to) };
+  const leaving = a.appends[active - a.baseCount];
+  const showing = snippet(doc, r.from, r.to);
+  a.versions[active] = { ...a.versions[active], ...showing };
+  if (leaving) {
+    const { id: key, ...entry } = leaving;
+    writeAppend(doc, key, { ...entry, version: { ...entry.version, ...showing } });
+  }
   const text = doc.getText("mdx");
   text.delete(r.from, Math.max(0, r.to - r.from));
   if (chosen.text) {
@@ -148,14 +203,21 @@ export function flip(doc: LoroDoc, id: string, to: number | "next" | "prev") {
   for (const [f, t] of chosen.dim) text.mark({ start: r.from + f, end: r.from + t }, "dim", true);
   const { text: _text, ...slot } = chosen;
   a.versions[index] = slot;
-  write(doc, id, r.from, r.from + (chosen.text?.length ?? 0), a.versions);
+  write(
+    doc,
+    id,
+    r.from,
+    r.from + (chosen.text?.length ?? 0),
+    a.versions.slice(0, a.baseCount),
+    a.appends[index - a.baseCount]?.id,
+  );
   doc.commit();
   return { active: index };
 }
 export function resolve(doc: LoroDoc, id: string, rest: "stash" | "ghost" = "stash") {
   const a = alternatives(doc).find((a) => a.id === id);
   if (!a) throw Error("UnknownAlt");
-  if (rest === "stash") for (const v of a.versions) stash(doc, v, "alt");
+  if (rest === "stash") stashAlternative(doc, a);
   else {
     let at = interval(doc, a).to;
     for (const v of a.versions)
@@ -163,7 +225,8 @@ export function resolve(doc: LoroDoc, id: string, rest: "stash" | "ghost" = "sta
         insertSnippet(doc, at, { text: v.text, dim: v.text.length ? [[0, v.text.length]] : [] });
         at += v.text.length;
       }
+    for (const append of a.appends) discardAppend(doc, append.id);
+    doc.getMap("alts").delete(id);
   }
-  doc.getMap("alts").delete(id);
   doc.commit();
 }

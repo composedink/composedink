@@ -164,4 +164,4 @@ replace by code. Reader, medium and budget read kind defaults, then meta, then f
 `export.strip` keys leave exported MDX (hellotimber strips all three); import rebases the
 outside edit so the source and meta keep them.
 
-`alt.add {doc, alt, text, by}` appends a version without switching the showing slot, changing existing versions or writing to stash. The returned `index` is the append position on that device at commit time; concurrent appends converge in CRDT order. It has operation undo and is exposed as `alt_add` in MCP.
+`alt.add {doc, alt, text, by}` appends a version without switching the showing slot, changing existing versions or writing to stash. The returned `index` is the append position on that device at commit time; concurrent appends converge in append-position order, with the append ID breaking ties. An append concurrent with the removal of its alternative is recovered in the stash. It has operation undo and is exposed as `alt_add` in MCP.

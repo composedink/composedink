@@ -104,3 +104,7 @@
 - All six sync tests passed on an isolated rerun. Web e2e passed 17 of 17 specifications, including the wrapped Review geometry and Escape from Reply. The web build passed with the existing chunk-size warning. The desktop package passed 3 of 3 tasks and both the packaged runtime and native GUI smoke tests passed against that package. The gate logs are in `tmp/quiet-gates/`.
 
 - Re-captured and inspected `tmp/quiet-shots/review.png` and `tmp/quiet-shots/comments.png` at 1280×800. The existing version-slot focus outline remains open.
+
+### 2026-12-05 — Review corrections
+
+- Appended versions have independent CRDT keys ordered by their append position and ID. A flip can change the live slot without replacing those keys. Absorb, resolve and dissolve either consume the key or move it to the stash under the same identity. Both replicas can recover an orphan independently and converge on one item. Older alternative entries keep their stored shape, and the existing repair and operation-undo paths still work. The replica tests first reproduced lost appends across five operations and on three replicas. The corrected model passed 20 focused tests, and the CLI/MCP integration passed.

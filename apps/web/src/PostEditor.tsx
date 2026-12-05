@@ -191,10 +191,13 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
     doc.configTextStyle({ dim: { expand: "none" } });
     const lint = lintFeedback(
       doc,
-      (items, base, sentences) => {
-        setDiagnostics(items);
-        diagnosticBase.current = base;
-        setMeasured(sentences && { ...sentences, current: sentences.base === base });
+      (items, base, sentences, ready) => {
+        const current = ready && sentences?.base === base;
+        if (current) {
+          setDiagnostics(items);
+          diagnosticBase.current = base;
+        }
+        setMeasured(sentences && { ...sentences, current });
       },
       fail("page"),
     );
@@ -436,7 +439,8 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
       feedback.current = null;
     };
   }, [id]);
-  const rhythm = diagnostics.filter((d) => d.code === "rhythm").length;
+  const currentDiagnostics = measured?.current ? diagnostics : [];
+  const rhythm = currentDiagnostics.filter((d) => d.code === "rhythm").length;
   // Counts and the settings notice read the live text: the body counts whether or not the block parses.
   const words = bodyWords(source);
   const budget = typeof reading.budget === "number" ? reading.budget : undefined;
@@ -813,7 +817,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
           </div>
           <h2>Writing feedback</h2>
           <FeedbackList
-            diagnostics={diagnostics}
+            diagnostics={currentDiagnostics}
             text={source}
             checking={!measured?.current}
             notices={surface === "more" ? notice("feedback") : undefined}

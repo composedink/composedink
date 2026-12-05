@@ -6,7 +6,11 @@ export const setReviewNote = StateEffect.define<ReviewRange | null>();
 const reviewRange = StateField.define<ReviewRange | null>({
   create: () => null,
   update(range, tr) {
-    if (tr.docChanged) range = null;
+    if (range && tr.docChanged) {
+      const from = tr.changes.mapPos(range.from, 1);
+      const to = tr.changes.mapPos(range.to, -1);
+      range = from < to ? { from, to } : null;
+    }
     for (const effect of tr.effects) {
       if (!effect.is(setReviewNote)) continue;
       const note = effect.value;
@@ -55,6 +59,11 @@ export function reviewCard(onMount: (card: HTMLElement | null) => void) {
           return { left: left - origin.left, top: end.bottom - origin.top + 5 };
         },
         write(position) {
+          if (!position && card.contains(card.ownerDocument.activeElement))
+            view.dom
+              .closest(".reviewing")
+              ?.querySelector<HTMLButtonElement>("[data-review-done]")
+              ?.focus({ preventScroll: true });
           card.inert = !position;
           if (!position) return;
           card.style.left = `${position.left}px`;

@@ -39,6 +39,7 @@ export function ReviewLine({
     return () => onCurrent(null);
   }, []);
   const step = (direction: number) => {
+    if (checking) return;
     if (count === 1) onCurrent(note);
     else setIndex(current + direction);
   };
@@ -51,7 +52,9 @@ export function ReviewLine({
           <button
             key={group.code}
             title={ruleLabel(group.code)}
+            aria-disabled={checking}
             onClick={() => {
+              if (checking) return;
               const first = diagnostics.findIndex((d) => d.code === group.code);
               setIndex(first);
               if (first === current) onCurrent(note ?? null);
@@ -62,7 +65,7 @@ export function ReviewLine({
         ))}
       </div>
       <span className="line-space" />
-      <button ref={done} onClick={onDone}>
+      <button ref={done} data-review-done onClick={onDone}>
         Done
       </button>
       {card &&
@@ -76,13 +79,39 @@ export function ReviewLine({
                 {group.items.indexOf(note) + 1} of {group.items.length}
               </span>
             </span>
-            <button onClick={() => onDim(note)}>Dim it</button>
+            <button
+              aria-disabled={checking}
+              onClick={() => {
+                if (!checking) onDim(note);
+              }}
+            >
+              Dim it
+            </button>
             {note.replacement !== undefined && (
-              <button onClick={() => onPropose(note)}>Propose suggestion</button>
+              <button
+                aria-disabled={checking}
+                onClick={() => {
+                  if (!checking) onPropose(note);
+                }}
+              >
+                Propose suggestion
+              </button>
             )}
-            <button onClick={() => onDismiss([note])}>Dismiss</button>
-            <button onClick={() => step(-1)}>Previous</button>
-            <button className="next-note" onClick={() => step(1)}>
+            <button
+              aria-disabled={checking}
+              onClick={() => {
+                if (checking) return;
+                if (count === 1 && card.contains(card.ownerDocument.activeElement))
+                  done.current?.focus({ preventScroll: true });
+                onDismiss([note]);
+              }}
+            >
+              Dismiss
+            </button>
+            <button aria-disabled={checking} onClick={() => step(-1)}>
+              Previous
+            </button>
+            <button className="next-note" aria-disabled={checking} onClick={() => step(1)}>
               Next <kbd aria-hidden="true">↵</kbd>
             </button>
           </>,

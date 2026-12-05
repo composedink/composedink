@@ -168,4 +168,31 @@ await withStudio("quiet-surface", async ({ origin, page: open, cli, json, eviden
   await editor.press("Tab");
   await expect(review.getByRole("button", { name: "Dim it" })).toBeFocused();
   evidence.reviewFollowsWrappedNoteAndYieldsToSelection = true;
+
+  const remote = await open();
+  await remote.goto(`${origin}/?doc=wrapped-review`);
+  const remoteText = remote.locator(".cm-content");
+  await expect(remoteText).toContainText("The trail really ends here.");
+  await remoteText.press("ControlOrMeta+End");
+  await remote.keyboard.insertText("\n\nBirds call.");
+  await expect(editor).toContainText("Birds call.");
+  await expect(longMark).toHaveText(long);
+  await expect(review.getByRole("button", { name: "Dim it" })).toBeFocused();
+  await expect(currentMark).toHaveText(long);
+  await remote.close();
+
+  const done = line.getByRole("button", { name: "Done", exact: true });
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await expect(review).toBeHidden();
+  await expect(done).toBeFocused();
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(review).toBeVisible();
+
+  const dismiss = review.getByRole("button", { name: "Dismiss", exact: true });
+  const count = await line.locator(".review-groups b").allTextContents();
+  for (let i = 0; i < count.reduce((sum, n) => sum + Number(n), 0); i++)
+    await dismiss.press("Enter");
+  await expect(review).toBeHidden();
+  await expect(done).toBeFocused();
+  evidence.reviewPreservesFocusAndReturnsItToDone = true;
 });

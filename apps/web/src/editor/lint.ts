@@ -43,7 +43,12 @@ export interface Measured {
 }
 export function lintFeedback(
   doc: LoroDoc,
-  show: (diagnostics: Diagnostic[], base: string, measured: Measured | undefined) => void,
+  show: (
+    diagnostics: Diagnostic[],
+    base: string,
+    measured: Measured | undefined,
+    ready: boolean,
+  ) => void,
   fail: (message: string) => void,
 ) {
   const worker = new Worker(new URL("./lint-worker.ts", import.meta.url), { type: "module" });
@@ -52,7 +57,7 @@ export function lintFeedback(
   let view: EditorView | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
-  let current: Diagnostic[] = [];
+  let current: Diagnostic[] | undefined;
   // Kept across edits so the sparkline stays drawn; consumers compare its base before jumping.
   let measured: Measured | undefined;
   let blocks: LintSnapshot["blocks"] = [];
@@ -62,13 +67,13 @@ export function lintFeedback(
   // Zen hides decorations only; requests and newest results continue so leaving zen is instant.
   let zen = false;
   const render = () => {
-    const visible = current.filter((d) => !dismissed.has(diagnosticKey(d)));
+    const visible = (current ?? []).filter((d) => !dismissed.has(diagnosticKey(d)));
     view?.dispatch({ effects: setDiagnostics.of(zen ? [] : visible) });
-    show(visible, lintBase(doc), measured);
+    show(visible, lintBase(doc), measured, current !== undefined);
   };
   const schedule = () => {
     latest.invalidate();
-    current = [];
+    current = undefined;
     clearTimeout(timer);
     queueMicrotask(() => {
       if (stopped) return;

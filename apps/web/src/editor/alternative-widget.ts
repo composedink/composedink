@@ -3,6 +3,7 @@ import {
   Decoration,
   EditorView,
   showTooltip,
+  WidgetType,
   type Tooltip,
   type TooltipView,
 } from "@codemirror/view";
@@ -20,7 +21,23 @@ interface Shown {
   tooltip: Tooltip | null;
   id: string | null;
 }
-const range = Decoration.mark({ class: "cm-alt-range" });
+class Bracket extends WidgetType {
+  constructor(
+    readonly end: boolean,
+    readonly changed: boolean,
+  ) {
+    super();
+  }
+  eq(other: Bracket) {
+    return this.end === other.end && this.changed === other.changed;
+  }
+  toDOM() {
+    const el = document.createElement("span");
+    el.className = `cm-alt-bracket ${this.end ? "end" : "start"}${this.changed ? " changed" : ""}`;
+    el.setAttribute("aria-hidden", "true");
+    return el;
+  }
+}
 const at = (alts: readonly Alt[], pos: number) => alts.find((a) => pos >= a.from && pos <= a.to);
 function svg(path: string) {
   const ns = "http://www.w3.org/2000/svg";
@@ -72,10 +89,21 @@ export function alternativeWidget(run: (alt: string, action: AltAction) => Promi
       // The range the widget governs, washed lightly while the widget shows.
       EditorView.decorations.compute([f], (state) => {
         const v = state.field(f);
-        const alt = v.alts.find((a) => a.id === v.id);
-        return alt && alt.to > alt.from
-          ? Decoration.set([range.range(alt.from, alt.to)])
-          : Decoration.none;
+        return Decoration.set(
+          v.alts.flatMap((alt) =>
+            alt.to > alt.from
+              ? [
+                  Decoration.widget({ widget: new Bracket(false, alt.active > 0), side: 1 }).range(
+                    alt.from,
+                  ),
+                  Decoration.widget({ widget: new Bracket(true, alt.active > 0), side: -1 }).range(
+                    alt.to,
+                  ),
+                ]
+              : [],
+          ),
+          true,
+        );
       }),
     ],
   });

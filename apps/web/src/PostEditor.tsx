@@ -15,7 +15,7 @@ import { SignInState } from "./Account";
 import { Shortcuts } from "./Shortcuts";
 import { kindName } from "./NewPost";
 import { selection as captureSelection } from "./editor/selection";
-import { alternativeKeys, alternativeGutter, type Alt } from "./editor/alternatives";
+import { alternativeKeys, type Alt } from "./editor/alternatives";
 import { alternativeWidget, setAlternatives, type AltAction } from "./editor/alternative-widget";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { EditorView } from "@codemirror/view";
@@ -223,7 +223,6 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
                 )
                 .catch(fail("page"));
             }),
-            alternativeGutter(() => liveAlts.current),
             alternativeWidget((alt, action) => altOperation(connection, alt, action)),
             threadHighlights(() => ({
               shown: zenNow.current ? [] : shownThreads(liveThreads.current, filterNow.current),

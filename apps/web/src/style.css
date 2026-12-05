@@ -539,13 +539,38 @@ dialog.new-post h2 {
 .cm-gutter.cm-soft-gutter {
   min-width: 0.9rem;
 }
-.cm-alt-dot {
+.cm-alt-bracket {
   display: inline-block;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: var(--alt);
-  vertical-align: 0.15em;
+  width: 0;
+  height: 0.28em;
+  position: relative;
+  color: var(--control);
+  pointer-events: none;
+}
+.cm-alt-bracket::after {
+  content: "";
+  position: absolute;
+  width: 4px;
+  height: 100%;
+}
+.cm-alt-bracket.start {
+  vertical-align: 0.62em;
+}
+.cm-alt-bracket.end {
+  vertical-align: -0.24em;
+}
+.cm-alt-bracket.start::after {
+  right: 0;
+  border-left: 1.5px solid;
+  border-top: 1.5px solid;
+}
+.cm-alt-bracket.end::after {
+  left: 0;
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+}
+.cm-alt-bracket.changed {
+  color: var(--alt);
 }
 .cm-soft-marker {
   display: inline-block;
@@ -651,10 +676,6 @@ dialog.new-post h2 {
 }
 .alt-widget .alt-error[hidden] {
   display: none;
-}
-.cm-alt-range {
-  background: rgb(136 114 213 / 9%);
-  box-shadow: inset 0 -1px 0 var(--alt);
 }
 .alt-summary {
   display: flex;

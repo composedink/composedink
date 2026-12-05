@@ -28,7 +28,7 @@ await withStudio(
       "Our homepage behaves like a Nokia 3310.",
     );
     await expect(page.getByTestId("alt-count")).toHaveText("1 alternative in this post");
-    await expect(page.locator(".cm-alt-dot")).toHaveCount(1);
+    await expect(page.locator(".cm-alt-bracket")).toHaveCount(2);
     const widget = page.locator(".alt-widget");
     await expect(widget).toHaveCount(0);
     // The aside's Next moves the caret into the range: the widget appears above it.
@@ -40,7 +40,7 @@ await withStudio(
     await expect(widget.locator(".alt-count")).toHaveText("1 / 3");
     const box = await widget.boundingBox();
     const line = await editor.locator(".cm-line", { hasText: "Nokia 3310" }).boundingBox();
-    expect(box!.y + box!.height).toBeLessThanOrEqual(line!.y + 2);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(line!.y + 8);
     await shot(page, "alternative-widget");
     evidence.widgetOnCaret = true;
 

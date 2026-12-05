@@ -40,7 +40,10 @@ await withStudio("quiet-surface", async ({ origin, page: open, cli, json, eviden
   await line.getByRole("button", { name: "Review", exact: true }).click();
   await expect(page.locator(".cm-review-current")).toHaveCount(1);
   const first = await page.locator(".cm-review-current").textContent();
-  await line.getByRole("button", { name: "Next", exact: false }).press("Enter");
+  const review = page.getByRole("toolbar", { name: "Review note" });
+  const next = review.getByRole("button", { name: "Next", exact: true });
+  await expect(next).toBeFocused();
+  await next.press("Enter");
   await expect.poll(() => page.locator(".cm-review-current").textContent()).not.toBe(first);
   await line.getByRole("button", { name: "Done", exact: true }).click();
   await expect(page.locator(".cm-review-current")).toHaveCount(0);
@@ -105,4 +108,64 @@ await withStudio("quiet-surface", async ({ origin, page: open, cli, json, eviden
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(line).toHaveCSS("transition-duration", "0s");
   evidence.reducedMotion = true;
+
+  cli("new", "post", "wrapped-review");
+  await page.goto(`${origin}/?doc=wrapped-review`);
+  await expect(editor).toBeVisible();
+  const long =
+    "The path climbs through the woods before it turns at the creek and opens into a meadow where people stop to watch the clouds drift across the ridge.";
+  await page.keyboard.insertText(
+    [
+      `The trail really ends here. ${long}`,
+      ...Array(30).fill("The trees grow beside the water."),
+    ].join("\n\n"),
+  );
+  const currentMark = page.locator(".cm-review-current");
+  const longMark = page.locator('.cm-lint[data-code="sentence.length"]');
+  await expect(longMark).toHaveText(long);
+  await page.keyboard.press("F6");
+  await line.getByRole("button", { name: "Review", exact: true }).click();
+  await expect(currentMark).toHaveText("really");
+  const selectionBefore = await page.locator(".source-editor").getAttribute("data-selection");
+  await expect(longMark).toHaveCSS("text-decoration-color", /0\.4/);
+  await next.press("Enter");
+  await expect(currentMark).toHaveText(long);
+  await expect(currentMark).toHaveCSS("text-decoration-style", "wavy");
+  await expect(review).toContainText("Long sentences");
+  await expect(review).toContainText("1 of 1");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const mark = document.querySelector(".cm-review-current");
+        const card = document.querySelector(".review-card")?.getBoundingClientRect();
+        const column = document.querySelector(".cm-content")?.getBoundingClientRect();
+        if (!mark || !card || !column) return false;
+        const range = document.createRange();
+        range.selectNodeContents(mark);
+        const lines = [...range.getClientRects()];
+        const first = lines[0];
+        const last = lines.at(-1);
+        if (!first || !last || first.top === last.top) return false;
+        const left = Math.max(column.left, Math.min(first.left, column.right - card.width));
+        return Math.abs(card.left - left) < 2 && Math.abs(card.top - last.bottom - 5) < 2;
+      }),
+    )
+    .toBe(true);
+  await expect(page.locator(".source-editor")).toHaveAttribute("data-selection", selectionBefore!);
+  await review.getByRole("button", { name: "Previous", exact: true }).press("Enter");
+  await expect(currentMark).toHaveText("really");
+  await line.getByRole("button", { name: "Long sentences 1" }).click();
+  await expect(currentMark).toHaveText(long);
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await expect(review).toBeHidden();
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(review).toBeVisible();
+  await selectText(page, "The path");
+  await expect(review).toBeHidden();
+  await editor.press("ArrowRight");
+  await expect(review).toBeVisible();
+  await expect(editor).toBeFocused();
+  await editor.press("Tab");
+  await expect(review.getByRole("button", { name: "Dim it" })).toBeFocused();
+  evidence.reviewFollowsWrappedNoteAndYieldsToSelection = true;
 });

@@ -1,6 +1,6 @@
 import { useQuietChrome } from "./useQuietChrome";
 import { ReviewLine } from "./ReviewLine";
-import { setReviewNote, reviewMark } from "./editor/diagnostics";
+import { setReviewNote, reviewCard } from "./editor/review";
 import { selectionBar } from "./editor/selection-bar";
 import { rewriteKeys, rewriteSelection } from "./editor/rewrite";
 import { lintFeedback, lintBase, type Measured } from "./editor/lint";
@@ -76,6 +76,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
   const rewriteAbort = useRef<AbortController | null>(null);
   const parent = useRef<HTMLDivElement>(null);
   const editorView = useRef<EditorView | null>(null);
+  const [reviewHost, setReviewHost] = useState<HTMLElement | null>(null);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const diagnosticBase = useRef("");
   const [measured, setMeasured] = useState<Measured & { current: boolean }>();
@@ -258,7 +259,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
         if (!view && parent.current)
           view = sourceEditor(parent.current, doc, [
             lint.extension,
-            reviewMark,
+            reviewCard(setReviewHost),
             frontmatterFold,
             zenKeys(toggleZen),
             rewriteKeys(rewrite),
@@ -544,7 +545,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
       })
       .catch(fail("page"));
   }, [surface, kind?.kind]);
-  const reviewCurrent = (note: Diagnostic | null) => {
+  const reviewCurrent = (note: Diagnostic | null, focusNext = false) => {
     const view = editorView.current;
     if (!view) return;
     const valid =
@@ -554,9 +555,19 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
     view.dispatch({
       effects: [
         setReviewNote.of(valid),
-        ...(valid ? [EditorView.scrollIntoView(valid.from, { y: "center" })] : []),
+        ...(valid ? [EditorView.scrollIntoView(valid.to, { y: "center" })] : []),
       ],
     });
+    if (valid && focusNext)
+      view.requestMeasure({
+        read: () => null,
+        write() {
+          if (!reviewHost?.inert && !view.hasFocus)
+            reviewHost
+              ?.querySelector<HTMLButtonElement>(".next-note")
+              ?.focus({ preventScroll: true });
+        },
+      });
   };
   const dimNote = (note: Diagnostic) => {
     const connection = transport.current;
@@ -597,7 +608,7 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
           event.key === "Escape" &&
           !event.nativeEvent.isComposing &&
           event.target instanceof Element &&
-          event.target.closest(".comments-sheet")
+          event.target.closest(".comments-sheet, .review-card")
         ) {
           event.preventDefault();
           event.stopPropagation();
@@ -934,13 +945,12 @@ export function PostEditor({ id, panels }: { id: string; panels?: ReactNode }) {
           {surface === "review" ? (
             <ReviewLine
               diagnostics={diagnostics}
-              text={source}
+              card={reviewHost}
               checking={!measured?.current}
               onCurrent={reviewCurrent}
               onDismiss={(items) => feedback.current?.dismiss(items)}
               onDim={dimNote}
               onPropose={propose}
-              onAll={() => setSurface("more")}
               onDone={closeChrome}
             />
           ) : surface === "rest" && contextualAlt ? (

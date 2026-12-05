@@ -94,23 +94,3 @@ export const diagnosticGutter = [
   gutter({ class: "cm-soft-gutter", markers: (view) => view.state.field(softNotes) }),
 ];
 export const diagnosticKey = (d: Diagnostic) => JSON.stringify(d);
-
-export const setReviewNote = StateEffect.define<{ from: number; to: number } | null>();
-export const reviewMark = StateField.define({
-  create: () => Decoration.none,
-  update(value, tr) {
-    if (tr.docChanged) value = Decoration.none;
-    for (const effect of tr.effects)
-      if (effect.is(setReviewNote)) {
-        const note = effect.value;
-        value =
-          note && note.to > note.from && note.to <= tr.newDoc.length
-            ? Decoration.set([
-                Decoration.mark({ class: "cm-review-current" }).range(note.from, note.to),
-              ])
-            : Decoration.none;
-      }
-    return value;
-  },
-  provide: (field) => EditorView.decorations.from(field),
-});

@@ -1,74 +1,93 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Diagnostic } from "@composedink/lint";
 import { groupDiagnostics, ruleLabel } from "./FeedbackList";
 
 export function ReviewLine({
   diagnostics,
-  text,
+  card,
   checking,
   onCurrent,
   onDismiss,
   onDim,
   onPropose,
-  onAll,
   onDone,
 }: {
   diagnostics: readonly Diagnostic[];
-  text: string;
+  card: HTMLElement | null;
   checking: boolean;
-  onCurrent: (d: Diagnostic | null) => void;
+  onCurrent: (d: Diagnostic | null, focusNext?: boolean) => void;
   onDismiss: (d: Diagnostic[]) => void;
   onDim: (d: Diagnostic) => void;
   onPropose: (d: Diagnostic) => void;
-  onAll: () => void;
   onDone: () => void;
 }) {
   const [index, setIndex] = useState(0);
-  const next = useRef<HTMLButtonElement>(null);
-  const note = diagnostics[index % diagnostics.length];
+  const done = useRef<HTMLButtonElement>(null);
+  const initial = useRef(true);
+  const count = diagnostics.length;
+  const current = count ? ((index % count) + count) % count : 0;
+  const note = diagnostics[current];
+  const groups = groupDiagnostics(diagnostics);
+  const group = groups.find((item) => item.code === note?.code);
   useEffect(() => {
-    onCurrent(note ?? null);
-  }, [note?.from, note?.to, note?.code]);
+    onCurrent(note ?? null, initial.current);
+    initial.current = false;
+  }, [note]);
   useEffect(() => {
-    next.current?.focus();
+    done.current?.focus();
     return () => onCurrent(null);
   }, []);
+  const step = (direction: number) => {
+    if (count === 1) onCurrent(note);
+    else setIndex(current + direction);
+  };
   return (
     <>
       <strong className="line-label">Review</strong>
-      {note ? (
-        <>
-          <span className="review-message" title={note.message}>
-            {ruleLabel(note.code, note)}, <b>{(index % diagnostics.length) + 1}</b> of{" "}
-            {diagnostics.length}
-          </span>
-          <q title={text.slice(note.from, note.to)}>{text.slice(note.from, note.to)}</q>
-          <button onClick={() => onDim(note)}>Dim it</button>
-          {note.replacement !== undefined && (
-            <button onClick={() => onPropose(note)}>Propose suggestion</button>
-          )}
-          <button onClick={() => onDismiss([note])}>Dismiss</button>
-        </>
-      ) : (
-        <span>{checking ? "Reading the draft…" : "Nothing to note in this draft."}</span>
-      )}
-      <button ref={next} disabled={!diagnostics.length} onClick={() => setIndex((n) => n + 1)}>
-        Next <kbd>↵</kbd>
-      </button>
-      <span className="line-space" />
+      {!note && <span>{checking ? "Reading the draft…" : "Nothing to note in this draft."}</span>}
       <div className="review-groups">
-        {groupDiagnostics(diagnostics).map((group) => (
+        {groups.map((group) => (
           <button
             key={group.code}
             title={ruleLabel(group.code)}
-            onClick={() => setIndex(diagnostics.findIndex((d) => d.code === group.code))}
+            onClick={() => {
+              const first = diagnostics.findIndex((d) => d.code === group.code);
+              setIndex(first);
+              if (first === current) onCurrent(note ?? null);
+            }}
           >
-            {ruleLabel(group.code)} <b>{group.items.length}</b>
+            {ruleLabel(group.code, group.items[0])} <b>{group.items.length}</b>
           </button>
         ))}
       </div>
-      <button onClick={onAll}>All notes</button>
-      <button onClick={onDone}>Done</button>
+      <span className="line-space" />
+      <button ref={done} onClick={onDone}>
+        Done
+      </button>
+      {card &&
+        note &&
+        group &&
+        createPortal(
+          <>
+            <span className="review-instance" aria-live="polite" title={note.message}>
+              <strong>{ruleLabel(note.code, note)}</strong>
+              <span>
+                {group.items.indexOf(note) + 1} of {group.items.length}
+              </span>
+            </span>
+            <button onClick={() => onDim(note)}>Dim it</button>
+            {note.replacement !== undefined && (
+              <button onClick={() => onPropose(note)}>Propose suggestion</button>
+            )}
+            <button onClick={() => onDismiss([note])}>Dismiss</button>
+            <button onClick={() => step(-1)}>Previous</button>
+            <button className="next-note" onClick={() => step(1)}>
+              Next <kbd aria-hidden="true">↵</kbd>
+            </button>
+          </>,
+          card,
+        )}
     </>
   );
 }

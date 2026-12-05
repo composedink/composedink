@@ -1,7 +1,7 @@
 import { LoroMap, type LoroDoc } from "loro-crdt";
 import { alternatives, altSchema, stashAlternative } from "./alternatives.ts";
 import { interval, authorSchema } from "./selection.ts";
-import { stash, useAppend, versionSchema } from "./stash.ts";
+import { release, stash, versionSchema } from "./stash.ts";
 export function normalizeAlternatives(doc: LoroDoc) {
   if (!doc.getShallowValue().alts) return;
   const alts = doc.getMap("alts");
@@ -16,8 +16,8 @@ export function normalizeAlternatives(doc: LoroDoc) {
       for (const [i, v] of raw.versions.entries()) {
         const parsed = versionSchema.safeParse(v);
         if (parsed.success) {
-          stash(doc, parsed.data, "alt", `repair:${id}:${i}`);
-          if (parsed.data.key !== undefined) useAppend(doc, parsed.data.key);
+          const stashed = stash(doc, parsed.data, "alt", `repair:${id}:${i}`);
+          if (stashed && parsed.data.key !== undefined) release(doc, parsed.data.key);
         } else if (v && typeof v === "object" && "text" in v && typeof v.text === "string") {
           const author = "by" in v ? authorSchema.safeParse(v.by) : undefined;
           stash(

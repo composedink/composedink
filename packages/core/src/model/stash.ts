@@ -21,6 +21,9 @@ const appendedSchema = z.object({
   order: z.number(),
   version: stashVersion,
 });
+const parkedSchema = appendedSchema.omit({ order: true });
+const byKey = (a: { key: string }, b: { key: string }) =>
+  a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
 
 export function appendedVersions(doc: LoroDoc) {
   const roots = doc.getShallowValue();
@@ -31,16 +34,48 @@ export function appendedVersions(doc: LoroDoc) {
     .entries()
     .filter(([key]) => used?.get(key) !== true)
     .map(([key, value]) => ({ key, ...appendedSchema.parse(value) }))
-    .sort((a, b) => a.order - b.order || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    .sort((a, b) => a.order - b.order || byKey(a, b));
 }
 
 export function addAppend(doc: LoroDoc, entry: z.infer<typeof appendedSchema>) {
   doc.getMap("altAppends").set(crypto.randomUUID(), entry);
 }
 
-export function useAppend(doc: LoroDoc, key: string) {
-  const used = doc.getMap("altAppendsUsed");
-  if (used.get(key) !== true) used.set(key, true);
+export function appendUsed(doc: LoroDoc, key: string) {
+  return !!doc.getShallowValue().altAppendsUsed && doc.getMap("altAppendsUsed").get(key) === true;
+}
+
+/**
+ * The copies a flip keeps of the text it moves out of the prose. A flip rewrites the whole
+ * alternative, so a removal or another flip arriving from another device can replace that entry;
+ * the copy is written under a key no other device has seen, so only an operation that has read it
+ * can release it.
+ */
+export function parkedVersions(doc: LoroDoc) {
+  if (!doc.getShallowValue().altParked) return [];
+  return doc
+    .getMap("altParked")
+    .entries()
+    .map(([key, value]) => ({ key, ...parkedSchema.parse(value) }))
+    .sort((a, b) => a.version.at - b.version.at || byKey(a, b));
+}
+
+export function park(doc: LoroDoc, alt: string, { key: _key, ...version }: Version) {
+  const key = crypto.randomUUID();
+  doc.getMap("altParked").set(key, { alt, version: stashVersion.parse(version) });
+  return key;
+}
+
+export function release(doc: LoroDoc, key: string) {
+  const roots = doc.getShallowValue();
+  if (roots.altParked && doc.getMap("altParked").get(key) !== undefined)
+    doc.getMap("altParked").delete(key);
+  else if (
+    roots.altAppends &&
+    doc.getMap("altAppends").get(key) !== undefined &&
+    !appendUsed(doc, key)
+  )
+    doc.getMap("altAppendsUsed").set(key, true);
 }
 
 function storedStash(doc: LoroDoc) {
@@ -52,7 +87,7 @@ export function stashList(doc: LoroDoc) {
   const alts = doc.getShallowValue().alts ? doc.getMap("alts") : undefined;
   return [
     ...(list?.toArray() ?? []).map((v) => stashSchema.parse(v)),
-    ...appendedVersions(doc).flatMap(({ key, alt, version }) =>
+    ...[...appendedVersions(doc), ...parkedVersions(doc)].flatMap(({ key, alt, version }) =>
       alts?.get(alt) === undefined ? [{ ...version, id: key, reason: "alt" as const }] : [],
     ),
   ];
@@ -61,7 +96,7 @@ export function stashList(doc: LoroDoc) {
 function deleteStash(doc: LoroDoc, id: string, index: number) {
   const list = storedStash(doc);
   if (list && index < list.length) list.delete(index, 1);
-  else useAppend(doc, id);
+  else release(doc, id);
 }
 export function stash(
   doc: LoroDoc,

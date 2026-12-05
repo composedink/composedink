@@ -300,8 +300,7 @@ it.each(resolveRaces)(
     } else {
       const base = run(false);
       expect(alternatives(doc)).toEqual([]);
-      expect(alternatives(base)).toEqual([]);
-      expect(copies(doc)).toEqual(copies(base));
+      expect(copies(doc)).toEqual({ text: 0, versions: 0, stash: 1 });
       expect(snapshot(doc).text).toBe(snapshot(base).text);
       expect(stashList(doc).map((v) => v.text)).toEqual(stashList(base).map((v) => v.text));
     }
@@ -456,15 +455,19 @@ it("keeps the legacy JSON through propose, flip and Keep without appends", () =>
   });
   expect(a.getShallowValue()).not.toHaveProperty("stash");
   flip(a, alt, 1);
-  expect(a.getMap("alts").toJSON()[alt]).toEqual({
+  expect(legacyAlt.parse(a.getMap("alts").toJSON()[alt])).toEqual({
     ...anchors(a, 6, 13),
     versions: [
       { ...original.versions[0], text: "Original." },
       { by, at: original.versions[1].at, dim: [] },
     ],
   });
+  expect(Object.values(a.getMap("altParked").toJSON())).toEqual([
+    { alt, version: { ...original.versions[0], text: "Original." } },
+  ]);
   resolve(a, alt, "stash");
   expect(a.getMap("alts").toJSON()).toEqual({});
+  expect(a.getMap("altParked").toJSON()).toEqual({});
   expect(a.getMovableList("stash").toJSON()).toEqual([
     { ...original.versions[0], text: "Original.", id: expect.any(String), reason: "alt" },
   ]);

@@ -1,9 +1,10 @@
 import { alternatives } from "./alternatives.ts";
 import { interval, anchors } from "./selection.ts";
-import { LoroDoc, LoroMap, type ContainerID } from "loro-crdt";
+import { LoroDoc, LoroList, LoroMap, type ContainerID } from "loro-crdt";
 import { head } from "./read.ts";
 import { KEYS } from "./keys.ts";
 import { isPost } from "./text.ts";
+import { appendUsed, park } from "./stash.ts";
 
 /** Key-order independent: undone list items come back through applyDiff with keys reordered. */
 const stable = (value: unknown): string =>
@@ -44,6 +45,15 @@ export function inverse(id: string, before: LoroDoc | undefined, after: LoroDoc)
     }));
   });
   branch.applyDiff(changes, { fullState: true });
+  /** Undoing a flip parks the version it showed; like a flip, the undo writes that text a record. */
+  const showing = new Map(
+    isPost(after)
+      ? alternatives(after).map((alt) => [
+          alt.id,
+          alt.versions.findIndex((v) => v.text === undefined),
+        ])
+      : [],
+  );
   if (isPost(before))
     for (const alt of alternatives(before)) {
       if (
@@ -58,6 +68,18 @@ export function inverse(id: string, before: LoroDoc | undefined, after: LoroDoc)
         const a = anchors(branch, r.from, r.to);
         target.set("start", a.start);
         target.set("end", a.end);
+        const shown = showing.get(alt.id);
+        const versions = target.get("versions");
+        const returning = shown === undefined ? undefined : alt.versions[shown];
+        if (
+          versions instanceof LoroList &&
+          shown !== undefined &&
+          returning?.text !== undefined &&
+          returning.key === undefined
+        ) {
+          versions.delete(shown, 1);
+          versions.insert(shown, { ...returning, key: park(branch, alt.id, returning) });
+        }
       }
     }
   branch.commit({ origin: "operation-inverse" });
@@ -72,7 +94,10 @@ export function applyInverse(doc: LoroDoc, action: Inverse) {
   } else {
     const appendRoot = doc.getShallowValue().altAppends;
     for (const guard of action.guards) {
-      if (guard.target === appendRoot && alternatives(doc).some((alt) => alt.folded.has(guard.key)))
+      if (
+        guard.target === appendRoot &&
+        (appendUsed(doc, guard.key) || alternatives(doc).some((alt) => alt.folded.has(guard.key)))
+      )
         throw Error(`DetachedTarget: append is part of an alternative: ${guard.key}`);
       const container = doc.getContainerById(guard.target);
       if (

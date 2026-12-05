@@ -6,9 +6,11 @@ import { anchors, interval, select, type Author, selectionSchema } from "./selec
 import {
   addAppend,
   appendedVersions,
+  park,
+  parkedVersions,
+  release,
   stash,
   snippet,
-  useAppend,
   versionSchema,
   type Version,
 } from "./stash.ts";
@@ -17,33 +19,62 @@ export const altSchema = z.object({
   end: z.array(z.number()),
   versions: z.array(versionSchema),
 });
-export function readAlternative(
+const sameText = (a: Pick<Version, "text" | "dim">, b: Pick<Version, "text" | "dim">) =>
+  a.text === b.text && JSON.stringify(a.dim) === JSON.stringify(b.dim);
+
+/**
+ * The stored entry, then the versions other devices added or parked that the entry does not hold.
+ * A version keeps its `key` only while that record exists: another device may have released it.
+ * A parked copy that repeats a listed version backs that version when nothing else does, and is
+ * `spare` otherwise.
+ */
+function readAlternative(
+  doc: LoroDoc,
   id: string,
   value: unknown,
   appends: ReturnType<typeof appendedVersions>,
+  parked: ReturnType<typeof parkedVersions>,
 ) {
   const entry = altSchema.parse(value instanceof LoroMap ? value.toJSON() : value);
   const folded = new Set(entry.versions.flatMap(({ key }) => (key === undefined ? [] : [key])));
-  const versions = [
-    ...entry.versions,
+  const live = new Set([...appends, ...parked].map(({ key }) => key));
+  const versions: Version[] = [
+    ...entry.versions.map(({ key, ...version }) =>
+      key !== undefined && live.has(key) ? { ...version, key } : version,
+    ),
     ...appends
       .filter((v) => v.alt === id && !folded.has(v.key))
       .map(({ key, version }) => ({ ...version, key })),
   ];
-  return { ...entry, id, folded, versions };
+  const spare: string[] = [];
+  const loose = parked.filter((v) => v.alt === id && !folded.has(v.key));
+  if (loose.length) {
+    const r = interval(doc, entry);
+    const showing = snippet(doc, r.from, r.to);
+    for (const { key, version } of loose) {
+      const twin = versions.findIndex((v) => sameText(v.text === undefined ? showing : v, version));
+      if (twin < 0) versions.push({ ...version, key });
+      else if (versions[twin].text !== undefined && versions[twin].key === undefined)
+        versions[twin] = { ...versions[twin], key };
+      else spare.push(key);
+    }
+  }
+  return { ...entry, id, folded, versions, spare };
 }
 
 export function alternatives(doc: LoroDoc) {
   if (!doc.getShallowValue().alts) return [];
   const appends = appendedVersions(doc);
+  const parked = parkedVersions(doc);
   return doc
     .getMap("alts")
     .entries()
-    .map(([id, value]) => readAlternative(id, value, appends));
+    .map(([id, value]) => readAlternative(doc, id, value, appends, parked));
 }
 
 function removeAlternative(doc: LoroDoc, alt: ReturnType<typeof readAlternative>) {
-  for (const { key } of alt.versions) if (key !== undefined) useAppend(doc, key);
+  for (const { key } of alt.versions) if (key !== undefined) release(doc, key);
+  for (const key of alt.spare) release(doc, key);
   doc.getMap("alts").delete(alt.id);
 }
 
@@ -145,11 +176,9 @@ export function propose(
   return { alt: attach(doc, live.from, live.to, versions, by), detached: [] };
 }
 export function addVersion(doc: LoroDoc, id: string, text: string, by: Author) {
-  const alt = doc.getShallowValue().alts ? doc.getMap("alts").get(id) : undefined;
-  if (!(alt instanceof LoroMap)) throw Error("UnknownAlt");
-  const versions = alt.get("versions");
-  if (!(versions instanceof LoroList)) throw Error("InvalidInvariant: alternative versions");
-  const index = readAlternative(id, alt, appendedVersions(doc)).versions.length;
+  const alt = alternatives(doc).find((a) => a.id === id);
+  if (!alt) throw Error("UnknownAlt");
+  const index = alt.versions.length;
   addAppend(doc, {
     alt: id,
     order: index,
@@ -170,7 +199,9 @@ export function flip(doc: LoroDoc, id: string, to: number | "next" | "prev") {
   const chosen = a.versions[index];
   if (!chosen) throw Error("InvalidInvariant: version index");
   if (index === active) return { active };
-  a.versions[active] = { ...a.versions[active], ...snippet(doc, r.from, r.to) };
+  const leaving = { ...a.versions[active], ...snippet(doc, r.from, r.to) };
+  for (const key of [leaving.key, chosen.key, ...a.spare]) if (key !== undefined) release(doc, key);
+  a.versions[active] = { ...leaving, key: park(doc, id, leaving) };
   const text = doc.getText("mdx");
   text.delete(r.from, Math.max(0, r.to - r.from));
   if (chosen.text) {
@@ -179,7 +210,7 @@ export function flip(doc: LoroDoc, id: string, to: number | "next" | "prev") {
     text.unmark({ start: r.from, end: r.from + chosen.text.length }, "dim");
   }
   for (const [f, t] of chosen.dim) text.mark({ start: r.from + f, end: r.from + t }, "dim", true);
-  const { text: _text, ...slot } = chosen;
+  const { text: _text, key: _key, ...slot } = chosen;
   a.versions[index] = slot;
   write(doc, id, r.from, r.from + (chosen.text?.length ?? 0), a.versions);
   doc.commit();
